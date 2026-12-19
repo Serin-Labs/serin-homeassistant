@@ -1,0 +1,71 @@
+# Mock controller
+
+Serves the Common API, version 1 ([`contract/common-api-v1.md`](../../contract/common-api-v1.md)),
+from a fixture over real HTTP and WebSocket. For the integration's tests, the
+conformance suite, and trying a client by hand.
+
+```sh
+python -m serin_mock serve --fixture hub            # http://127.0.0.1:8080, mode token
+python -m serin_mock serve --fixture single         # mode none
+python -m serin_mock serve --fixture hub --heartbeat 2 --command-delay 1
+python -m serin_mock dump                           # rewrite fixtures/wire/
+```
+
+From Python:
+
+```python
+from serin_mock import start_mock
+
+mock = await start_mock("hub", heartbeat_s=1, command_delay_s=0.05)  # port 0: a free port
+...  # mock.url, mock.controller
+await mock.close()
+```
+
+`start_mock` options: `auth` (`"token"` or `"none"`, default: the fixture's),
+`password` (`None` for a password-free controller in mode `token`),
+`heartbeat_s`, `generation_s` (request-id generation life, 300),
+`command_delay_s` (time from admission to outcome), `token_places` (stream
+places for tokens, 2), `request_delay_s` (time each request holds the
+device), `host`, `port`. `serin_mock.thread.MockThread` runs one on a
+background thread for synchronous callers.
+
+## What it does
+
+- Both modes. In mode `token`: password sign-in with the device-wide limit
+  (5 failures in 60 s), four sessions, CSRF on every write, token minting
+  (eight at most), sign-out, `DELETE /api/v1/token`, `401` with
+  `WWW-Authenticate: Bearer`, stream close `4002` and `4003`.
+- The stream: replay in contract order, then changes, then a heartbeat every
+  `heartbeat_s`; `n` from 0 with no gap; closes `1008`, `1013`, `4002`,
+  `4003`.
+- Commands: admission checks (`400`, `404`, `409` stale or busy, `422`
+  reused), `202` then a `command` or `refused` message, then the readings
+  that change; zone members that lack a kind are skipped; an unreachable unit
+  is refused `unreachable`; values off the grid or out of range are refused
+  `bad_arg`; a mode sent to an off zone powers it on first.
+- One request at a time: a lock holds every HTTP request (not the stream and
+  not the hooks), and `GET /_mock/stats` reports the most requests seen in
+  flight at once.
+
+## Test hooks
+
+`POST /_mock/<hook>` with a JSON body. They are the mock's own and no
+controller serves them. All answer `200`.
+
+| Hook | Body | Effect |
+|---|---|---|
+| `reach` | `{"unit": 1, "reach": "unreachable"}` | unit, zone and readings change; `unit_unreachable` raised or cleared |
+| `bus` | `{"bus": "down"}` | boundary with the new `bus`; `bus_down` raised; every unit unreachable |
+| `stream/drop` | `{}` | every stream connection ends with no close frame |
+| `stream/skip` | `{}` | the next message's `n` skips one number |
+| `tokens/revoke` | `{}` | every token revoked; their streams close `4002` |
+| `password` | `{"password": "..."}` or `null` | password set or removed; tokens and sessions end |
+| `constraint` | `{"target": "zone", "id": "z4", "element": {...}}` | one constraint element replaced; `crev` moves; boundary, then the zone or unit message |
+| `update` | `{"available_version": "1.6.0"}` (none: current) | `device` message; `crev` moves; boundary |
+| `obs` | `{"unit": 1, "key": "intake_temp", "value": "22.0"}` | one reading changes |
+| `unconfirm-next` | `{}` | the next command ends `unconfirmed` and changes nothing |
+| `generation/roll` | `{}` | a new request-id generation now; the old one retires |
+| `fault` | `{"unit": 8, "code": "6602"}` | `fault` reading, and `unit_fault_recorded` raised with `fault_code` |
+
+`GET /_mock/txt` returns the TXT record the controller would announce (the
+mock has no mDNS responder). `GET /_mock/stats` returns request counts.

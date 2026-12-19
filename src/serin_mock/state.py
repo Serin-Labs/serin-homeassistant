@@ -1,0 +1,725 @@
+"""The mock controller's state: units, zones, readings, issues, commands and
+the stream's subscribers. Everything that changes publishes the stream
+messages the contract asks for (contract/common-api-v1.md section 9).
+
+Single-threaded: every method runs on the server's event loop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import re
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from .fixtures import JSON
+
+COMMON_VERSION = 1
+ZONE_KINDS = (
+    "power",
+    "mode",
+    "setpoint",
+    "setpoint_heat",
+    "setpoint_cool",
+    "fan",
+    "vane",
+    "hvane",
+    "filter_reset",
+)
+REQUEST_ID = re.compile(r"^([0-9a-f]{16})-([0-9a-f]{8})-([0-9a-f]{16})$")
+SETPOINT_KINDS = {"setpoint": "target_temp", "setpoint_heat": "target_temp_heat",
+                  "setpoint_cool": "target_temp_cool"}  # fmt: skip
+SETTING_KEYS = {"power": "power", "mode": "mode", "fan": "fan", "vane": "vane", "hvane": "hvane"}
+STALE_AFTER_S = 600.0
+
+
+def mode_word(value: str | None) -> str | None:
+    """A `mode` reading as a constraint word: `auto_heat` and `auto_cool` are `auto`."""
+    if value is None:
+        return None
+    value = value.lower()
+    return "auto" if value in ("auto_heat", "auto_cool") else value
+
+
+def is_on(value: str | None) -> bool:
+    return value is not None and value.lower() == "on"
+
+
+@dataclass
+class Reading:
+    value: str
+    time: float  # monotonic seconds when the unit reported it
+    seq: int
+
+
+@dataclass
+class Unit:
+    addr: int
+    equipment_id: int
+    cls: str
+    model: str | None
+    zone_id: str | None
+    name: str | None
+    constraints: list[JSON]
+    reach: str
+    obs: dict[str, Reading]
+    action_override: str | None = None
+    action_overridden: bool = False
+
+    def constraint(self, kind: str) -> JSON | None:
+        for element in self.constraints:
+            if element["kind"] == kind:
+                return element
+        return None
+
+    def value(self, key: str) -> str | None:
+        reading = self.obs.get(key)
+        return reading.value if reading else None
+
+
+@dataclass
+class Zone:
+    id: str
+    name: str
+    members: list[int]
+    constraints: list[JSON]
+
+    @property
+    def lead(self) -> int:
+        return self.members[0]
+
+
+@dataclass
+class Issue:
+    def_: str
+    subject: int
+    state: str
+    occurrence_id: int
+    active_since_us: int
+    fault_code: str | None = None
+    cleared_at_us: int | None = None
+
+
+@dataclass
+class CommandRecord:
+    request_id: str
+    zone_id: str
+    kind: str
+    value: str
+    pending: bool = True
+    outcome: str | None = None
+    ns_reason: str = "none"
+    confirmed: int = 0
+    targeted: int = 0
+    members: list[JSON] = field(default_factory=list)
+    ms: int = 0
+
+    def result(self, replayed: bool = False) -> JSON:
+        return {
+            "request_id": self.request_id,
+            "zone_id": self.zone_id,
+            "kind": self.kind,
+            "value": self.value,
+            "outcome": self.outcome,
+            "ns_reason": self.ns_reason,
+            "confirmed": self.confirmed,
+            "targeted": self.targeted,
+            "replayed": replayed,
+            "ms": self.ms,
+            "members": copy.deepcopy(self.members),
+        }
+
+    def pending_doc(self) -> JSON:
+        return {"request_id": self.request_id, "zone_id": self.zone_id, "pending": True}
+
+
+class Subscriber:
+    """One attached stream client. The server's writer drains `queue`."""
+
+    def __init__(self, credential: str | None) -> None:
+        self.credential = credential  # token name, "session:<sid>", or None
+        self.queue: asyncio.Queue[JSON | None] = asyncio.Queue()
+        self.close_code: int | None = None
+        self.close_reason = ""
+        self.abort = False
+
+    def send(self, message: JSON) -> None:
+        self.queue.put_nowait(message)
+
+    def close(self, code: int, reason: str) -> None:
+        if self.close_code is None:
+            self.close_code, self.close_reason = code, reason
+        self.queue.put_nowait(None)
+
+    def drop(self) -> None:
+        """Lose the connection with no close frame (the client sees 1006)."""
+        self.abort = True
+        self.queue.put_nowait(None)
+
+
+class Controller:
+    """The mock's model of one controller."""
+
+    def __init__(
+        self,
+        fixture: JSON,
+        *,
+        generation_s: float = 300.0,
+        command_delay_s: float = 0.2,
+    ) -> None:
+        self.fixture = fixture
+        self.auth_mode: str = fixture["auth"]
+        self.dhcp_hostname: str = fixture.get("dhcp_hostname", "serin-0000")
+        self.txt_extra: dict[str, str] = dict(fixture.get("txt", {}))
+        self.device: JSON = copy.deepcopy(fixture["device"])
+        self.name: str = fixture["name"]
+        self.bus: str = fixture.get("bus", "up")
+        self.started = time.monotonic()
+        self.epoch = secrets.randbelow(1 << 16) + 1
+        self.boot_nonce = secrets.token_hex(8)
+        self.generation = 1
+        self.generation_s = generation_s
+        self.generation_started = self.started
+        self.command_delay_s = command_delay_s
+        self.crev = 1
+        self.seq = 0
+        self.seen_seq = 0
+        self.subscribers: list[Subscriber] = []
+        self.records: dict[str, CommandRecord] = {}
+        self.running: CommandRecord | None = None
+        self.unconfirm_next = False
+        self.restarting = False
+        self.on_crev: list[Callable[[], None]] = []
+
+        now = self.started
+        self.units: dict[int, Unit] = {}
+        for u in fixture["units"]:
+            age = float(u.get("obs_age_s", 0.0))
+            unit = Unit(
+                addr=u["addr"],
+                equipment_id=u["equipment_id"],
+                cls=u["cls"],
+                model=u.get("model"),
+                zone_id=u.get("zone_id"),
+                name=u.get("name"),
+                constraints=copy.deepcopy(u["constraints"]),
+                reach=u["reach"],
+                obs={},
+            )
+            for key, value in u.get("obs", {}).items():
+                self.seq += 1
+                unit.obs[key] = Reading(str(value), now - age, self.seq)
+            if "climate_action" in u:
+                unit.action_override = u["climate_action"]
+                unit.action_overridden = True
+            self.units[unit.addr] = unit
+        self.zones: dict[str, Zone] = {
+            z["id"]: Zone(z["id"], z["name"], list(z["members"]), copy.deepcopy(z["constraints"]))
+            for z in fixture["zones"]
+        }
+        self.issues: dict[tuple[str, int], Issue] = {}
+        for i in fixture.get("issues", []):
+            issue = Issue(
+                def_=i["def"],
+                subject=i["subject"],
+                state=i["state"],
+                occurrence_id=i["occurrence_id"],
+                active_since_us=0,
+                fault_code=i.get("fault_code"),
+                cleared_at_us=0 if i["state"] == "cleared" else None,
+            )
+            self.issues[(issue.def_, issue.subject)] = issue
+
+    # ----- clocks and admission -------------------------------------------------
+
+    def now_us(self) -> int:
+        return int((time.monotonic() - self.started) * 1_000_000)
+
+    def adm(self) -> str:
+        return f"{self.boot_nonce}-{self.generation:08x}-"
+
+    def adm_ms(self) -> int:
+        left = self.generation_started + self.generation_s - time.monotonic()
+        return max(0, int(left * 1000))
+
+    def tick(self) -> None:
+        """Called often by the server: retire an expired admission generation."""
+        if time.monotonic() >= self.generation_started + self.generation_s:
+            self.roll_generation()
+
+    def roll_generation(self) -> None:
+        self.generation += 1
+        self.generation_started = time.monotonic()
+        self.publish_boundary("heartbeat")  # S18: at once when adm changes
+
+    # ----- documents ------------------------------------------------------------
+
+    def setpoint_range(self, element: JSON, mode: str | None) -> JSON | None:
+        ranges = element.get("ranges", {})
+        if element["kind"] != "setpoint":
+            mode = "auto"
+        rng = ranges.get(mode) if mode else None
+        if rng is None:
+            return None
+        return {"min": rng["min"], "max": rng["max"], "step": element["step"]}
+
+    def render_constraints(self, elements: list[JSON], mode: str | None) -> list[JSON]:
+        out = []
+        for element in elements:
+            e = copy.deepcopy(element)
+            if e["kind"] in SETPOINT_KINDS:
+                e["range"] = self.setpoint_range(e, mode)
+            out.append(e)
+        return out
+
+    def shown(self, zone: Zone) -> int:
+        reachable = [a for a in zone.members if self.units[a].reach == "reachable"]
+        if zone.lead in reachable:
+            return zone.lead
+        return reachable[0] if reachable else 0
+
+    def common(self) -> JSON:
+        units = []
+        for unit in self.units.values():
+            doc: JSON = {
+                "addr": unit.addr,
+                "equipment_id": unit.equipment_id,
+                "cls": unit.cls,
+                "model": unit.model,
+                "zone_id": unit.zone_id,
+            }
+            if unit.cls == "O":
+                doc["name"] = unit.name or ""
+            doc["constraints"] = self.render_constraints(
+                unit.constraints, mode_word(unit.value("mode"))
+            )
+            units.append(doc)
+        zones = []
+        for zone in self.zones.values():
+            show = self.shown(zone) or zone.lead
+            zones.append(
+                {
+                    "id": zone.id,
+                    "equipment_id": self.units[zone.lead].equipment_id,
+                    "name": zone.name,
+                    "lead": zone.lead,
+                    "members": [
+                        {"unit": a, "equipment_id": self.units[a].equipment_id}
+                        for a in zone.members
+                    ],
+                    "constraints": self.render_constraints(
+                        zone.constraints, mode_word(self.units[show].value("mode"))
+                    ),
+                }
+            )
+        return {
+            "common": {"version": COMMON_VERSION, "crev": self.crev},
+            "device": copy.deepcopy(self.device),
+            "name": self.name,
+            "units": units,
+            "zones": zones,
+        }
+
+    def txt(self) -> dict[str, str]:
+        record = {"txtvers": "1", "api": "1"}
+        if "tier" in self.txt_extra:
+            record["tier"] = self.txt_extra["tier"]
+        record.update(
+            {
+                "path": "/",
+                "id": self.device["device_id"],
+                "vendor": "serin",
+                "auth": self.auth_mode,
+                "common": str(COMMON_VERSION),
+            }
+        )
+        for key, value in self.txt_extra.items():
+            record.setdefault(key, value)
+        return record
+
+    # ----- stream messages ------------------------------------------------------
+
+    def msg_device(self) -> JSON:
+        return {
+            "t": "device",
+            "fw_version": self.device["fw_version"],
+            "update": copy.deepcopy(self.device["update"]),
+        }
+
+    def msg_zone(self, zone: Zone) -> JSON:
+        return {
+            "t": "zone",
+            "id": zone.id,
+            "equipment_id": self.units[zone.lead].equipment_id,
+            "name": zone.name,
+            "lead": zone.lead,
+            "shown": self.shown(zone),
+            "members": list(zone.members),
+            "member_equipment": [self.units[a].equipment_id for a in zone.members],
+            "members_differ": self.members_differ(zone),
+            "crev": self.crev,
+        }
+
+    def members_differ(self, zone: Zone) -> bool:
+        seen: set[tuple[str | None, ...]] = set()
+        for a in zone.members:
+            u = self.units[a]
+            if u.reach != "reachable":
+                continue
+            seen.add(tuple(u.value(k) for k in ("power", "mode", "target_temp", "fan", "vane")))
+        return len(seen) > 1 or self.shown(zone) not in (0, zone.lead)
+
+    def climate_action(self, unit: Unit) -> str | None:
+        if unit.reach != "reachable":
+            return None
+        if unit.action_overridden:
+            return unit.action_override
+        if not is_on(unit.value("power")):
+            return "off"
+        mode = (unit.value("mode") or "").lower()
+        if mode == "fan":
+            return "fan"
+        if not is_on(unit.value("operation_on")):
+            return "idle"
+        return {
+            "heat": "heating",
+            "auto_heat": "heating",
+            "cool": "cooling",
+            "auto_cool": "cooling",
+            "dry": "drying",
+        }.get(mode)
+
+    def msg_unit(self, unit: Unit) -> JSON:
+        msg: JSON = {
+            "t": "unit",
+            "addr": unit.addr,
+            "equipment_id": unit.equipment_id,
+            "cls": unit.cls,
+            "reach": unit.reach,
+        }
+        if unit.cls == "I":
+            action = self.climate_action(unit)
+            msg["operating_status"] = action or "unknown"
+            msg["climate_action"] = action
+        msg["crev"] = self.crev
+        return msg
+
+    def msg_obs(self, unit: Unit, key: str) -> JSON:
+        reading = unit.obs[key]
+        age_s = max(0.0, time.monotonic() - reading.time)
+        freshness = "stale" if age_s > STALE_AFTER_S else "current"
+        if unit.reach != "reachable":
+            status = "down"
+        elif freshness == "stale":
+            status = "stale"
+        else:
+            status = "ok"
+        return {
+            "t": "obs",
+            "unit": unit.addr,
+            "equipment_id": unit.equipment_id,
+            "key": key,
+            "value": reading.value,
+            "seq": (self.epoch << 32) | reading.seq,
+            "age_us": int(age_s * 1_000_000),
+            "freshness": freshness,
+            "validity": "valid",
+            "validity_reason": "none",
+            "provenance": "unit",
+            "time_status": "absent",
+            "status": status,
+        }
+
+    def msg_cond(self, issue: Issue) -> JSON:
+        msg: JSON = {
+            "t": "cond",
+            "def": issue.def_,
+            "subject": issue.subject,
+            "state": issue.state,
+            "occurrence_id": issue.occurrence_id,
+            "active_since_us": issue.active_since_us,
+        }
+        if issue.cleared_at_us is not None:
+            msg["cleared_at_us"] = issue.cleared_at_us
+        if issue.fault_code is not None:
+            msg["fault_code"] = issue.fault_code
+        msg["operator_clear"] = issue.def_ == "unit_fault_recorded"
+        return msg
+
+    def msg_boundary(self, phase: str) -> JSON:
+        return {
+            "t": "boundary",
+            "phase": phase,
+            "adm": self.adm(),
+            "adm_ms": self.adm_ms(),
+            "bus": self.bus,
+            "crev": self.crev,
+            "epoch": self.epoch,
+            "now_us": self.now_us(),
+        }
+
+    def replay(self) -> list[JSON]:
+        """The replay of a fresh attach, in the contract's order (9.4)."""
+        out: list[JSON] = [self.msg_device()]
+        out += [self.msg_zone(z) for z in self.zones.values()]
+        out += [self.msg_unit(u) for u in self.units.values()]
+        for unit in self.units.values():
+            out += [self.msg_obs(unit, key) for key in unit.obs]
+        out.append({"t": "seen", "seen_seq": self.seen_seq})
+        present = [i for i in self.issues.values() if i.state == "present"]
+        cleared = [i for i in self.issues.values() if i.state == "cleared"]
+        cleared.sort(key=lambda i: i.cleared_at_us or 0, reverse=True)
+        out += [self.msg_cond(i) for i in present + cleared]
+        out.append(self.msg_boundary("replay_end"))
+        return out
+
+    # ----- publishing -----------------------------------------------------------
+
+    def attach(self, subscriber: Subscriber) -> None:
+        """Queue the replay and subscribe in one step, so no change is lost."""
+        for message in self.replay():
+            subscriber.send(message)
+        self.subscribers.append(subscriber)
+
+    def detach(self, subscriber: Subscriber) -> None:
+        if subscriber in self.subscribers:
+            self.subscribers.remove(subscriber)
+
+    def publish(self, message: JSON) -> None:
+        for subscriber in list(self.subscribers):
+            subscriber.send(copy.deepcopy(message))
+
+    def publish_boundary(self, phase: str) -> None:
+        self.publish(self.msg_boundary(phase))
+
+    def bump_crev(self) -> None:
+        self.crev += 1
+        for callback in self.on_crev:
+            callback()
+
+    # ----- changes --------------------------------------------------------------
+
+    def set_reading(self, addr: int, key: str, value: str) -> None:
+        unit = self.units[addr]
+        self.seq += 1
+        unit.obs[key] = Reading(value, time.monotonic(), self.seq)
+        self.publish(self.msg_obs(unit, key))
+        if key in ("power", "mode", "operation_on"):
+            before = self.msg_unit(unit)
+            unit.action_overridden = False
+            after = self.msg_unit(unit)
+            if before != after:
+                self.publish(after)
+        if unit.zone_id and key in ("power", "mode", "target_temp", "fan", "vane"):
+            self.publish(self.msg_zone(self.zones[unit.zone_id]))
+
+    def set_reach(self, addr: int, reach: str) -> None:
+        unit = self.units[addr]
+        if unit.reach == reach:
+            return
+        unit.reach = reach
+        if reach == "reachable":
+            # Fresh readings: the unit answered again.
+            now = time.monotonic()
+            for reading in unit.obs.values():
+                reading.time = now
+        self.publish(self.msg_unit(unit))
+        for key in unit.obs:
+            self.publish(self.msg_obs(unit, key))
+        if unit.zone_id:
+            self.publish(self.msg_zone(self.zones[unit.zone_id]))
+        if reach == "unreachable":
+            self.raise_issue("unit_unreachable", unit.equipment_id)
+        elif reach == "reachable":
+            self.clear_issue("unit_unreachable", unit.equipment_id)
+
+    def set_bus(self, bus: str) -> None:
+        if bus == self.bus:
+            return
+        self.bus = bus
+        self.publish_boundary("heartbeat")  # S18
+        if bus == "down":
+            self.raise_issue("bus_down", 0)
+            for addr in self.units:
+                self.set_reach(addr, "unreachable")
+        else:
+            self.clear_issue("bus_down", 0)
+            for addr in self.units:
+                self.set_reach(addr, "reachable")
+
+    def raise_issue(self, def_: str, subject: int, fault_code: str | None = None) -> None:
+        old = self.issues.get((def_, subject))
+        if old and old.state == "present":
+            return
+        issue = Issue(
+            def_=def_,
+            subject=subject,
+            state="present",
+            occurrence_id=(old.occurrence_id + 1) if old else 1,
+            active_since_us=self.now_us(),
+            fault_code=fault_code,
+        )
+        self.issues[(def_, subject)] = issue
+        self.publish(self.msg_cond(issue))
+
+    def clear_issue(self, def_: str, subject: int) -> bool:
+        issue = self.issues.get((def_, subject))
+        if not issue or issue.state != "present":
+            return False
+        issue.state = "cleared"
+        issue.cleared_at_us = self.now_us()
+        self.publish(self.msg_cond(issue))
+        return True
+
+    def set_update(self, state: str, available_version: str | None) -> None:
+        self.device["update"] = {"state": state, "available_version": available_version}
+        self.bump_crev()
+        self.publish(self.msg_device())
+        self.publish_boundary("heartbeat")  # S18
+
+    def replace_constraint(self, target: str, ident: str | int, element: JSON) -> None:
+        """Replace one constraint element of a zone or unit. Moves `crev`."""
+        if target == "zone":
+            zone = self.zones[str(ident)]
+            elements = zone.constraints
+        else:
+            unit = self.units[int(ident)]
+            elements = unit.constraints
+        for index, old in enumerate(elements):
+            if old["kind"] == element["kind"]:
+                elements[index] = copy.deepcopy(element)
+                break
+        else:
+            elements.append(copy.deepcopy(element))
+        self.bump_crev()
+        self.publish_boundary("heartbeat")  # S18
+        if target == "zone":
+            self.publish(self.msg_zone(self.zones[str(ident)]))
+        else:
+            self.publish(self.msg_unit(self.units[int(ident)]))
+
+    def revoke_subscribers(self, matches: Callable[[str | None], bool]) -> None:
+        for subscriber in list(self.subscribers):
+            if matches(subscriber.credential):
+                subscriber.close(4002, "authentication-required")
+
+    # ----- commands -------------------------------------------------------------
+
+    def check_value(self, unit: Unit, kind: str, value: str) -> str:
+        """`none` when `unit` can take the value now, else the ns_reason."""
+        element = unit.constraint(kind)
+        if element is None or not element.get("available"):
+            return "unsupported"
+        if kind in SETPOINT_KINDS:
+            try:
+                number = float(value)
+            except ValueError:
+                return "bad_arg"
+            mode = "auto" if kind != "setpoint" else mode_word(unit.value("mode"))
+            rng = element.get("ranges", {}).get(mode) if mode else None
+            if rng is None:
+                return "bad_arg"  # S10: no setpoint in this mode
+            step = float(element["step"])
+            if not rng["min"] <= number <= rng["max"]:
+                return "bad_arg"
+            if abs(number / step - round(number / step)) > 1e-9:
+                return "bad_arg"
+            cool, heat = unit.value("target_temp_cool"), unit.value("target_temp_heat")
+            if kind == "setpoint_heat" and cool is not None and number > float(cool):
+                return "bad_arg"  # S11
+            if kind == "setpoint_cool" and heat is not None and number < float(heat):
+                return "bad_arg"  # S11
+            return "none"
+        if value not in (element.get("enum") or []):
+            return "bad_arg"
+        return "none"
+
+    def admit(self, zone_id: str, request_id: str, kind: str, value: str) -> CommandRecord:
+        record = CommandRecord(request_id, zone_id, kind, value)
+        self.records[request_id] = record
+        if len(self.records) > 64:
+            del self.records[next(iter(self.records))]
+        return record
+
+    def refuse_at_once(self, record: CommandRecord, reason: str) -> None:
+        record.pending = False
+        record.outcome = "not_sent"
+        record.ns_reason = reason
+        self.publish(self.outcome_message("refused", record))
+
+    def outcome_message(self, t: str, record: CommandRecord) -> JSON:
+        msg = record.result()
+        msg.pop("members")
+        msg["t"] = t
+        msg["unit"] = self.zones[record.zone_id].lead if record.zone_id in self.zones else 0
+        return msg
+
+    async def run_command(self, record: CommandRecord) -> None:
+        """Write each member in turn, then publish the outcome and the readings."""
+        self.running = record
+        started = time.monotonic()
+        try:
+            await asyncio.sleep(self.command_delay_s)
+            zone = self.zones[record.zone_id]
+            unconfirm = self.unconfirm_next
+            self.unconfirm_next = False
+            changes: list[tuple[int, str, str]] = []
+            members: list[JSON] = []
+            for addr in zone.members:
+                unit = self.units[addr]
+                element = unit.constraint(record.kind)
+                if element is None or not element.get("available"):
+                    members.append({"unit": addr, "outcome": "skipped", "reason": "unsupported"})
+                    continue
+                if unit.reach != "reachable":
+                    members.append({"unit": addr, "outcome": "not_sent", "reason": "unreachable"})
+                    continue
+                reason = self.check_value(unit, record.kind, record.value)
+                if reason != "none":
+                    members.append({"unit": addr, "outcome": "not_sent", "reason": reason})
+                    continue
+                if unconfirm:
+                    members.append({"unit": addr, "outcome": "unconfirmed", "reason": "none"})
+                    continue
+                members.append({"unit": addr, "outcome": "confirmed", "reason": "none"})
+                changes += self.effects(unit, record.kind, record.value)
+            record.members = members
+            written = [m for m in members if m["outcome"] != "skipped"]
+            sent = [m for m in written if m["outcome"] in ("confirmed", "unconfirmed")]
+            record.targeted = len(written)
+            record.confirmed = sum(1 for m in written if m["outcome"] == "confirmed")
+            if not sent:
+                record.outcome = "not_sent"
+                firsts = [m["reason"] for m in written]
+                record.ns_reason = firsts[0] if firsts else "unsupported"
+            elif all(m["outcome"] == "confirmed" for m in sent):
+                record.outcome, record.ns_reason = "confirmed", "none"
+            else:
+                record.outcome, record.ns_reason = "unconfirmed", "none"
+            record.pending = False
+            record.ms = int((time.monotonic() - started) * 1000)
+            # serin-multi's per-second order: command outcomes before readings.
+            self.publish(self.outcome_message("command" if sent else "refused", record))
+            for addr, key, value in changes:
+                self.set_reading(addr, key, value)
+        finally:
+            self.running = None
+
+    def effects(self, unit: Unit, kind: str, value: str) -> list[tuple[int, str, str]]:
+        if kind == "mode":
+            out = []
+            if not is_on(unit.value("power")):
+                out.append((unit.addr, "power", "on"))  # S25: power on first
+            out.append((unit.addr, "mode", value))
+            return out
+        if kind in SETPOINT_KINDS:
+            return [(unit.addr, SETPOINT_KINDS[kind], value)]
+        if kind in SETTING_KEYS:
+            return [(unit.addr, SETTING_KEYS[kind], value)]
+        if kind == "filter_reset":
+            old = unit.value("filter_sign") or "off"
+            return [(unit.addr, "filter_sign", "OFF" if old.isupper() else "off")]
+        return []
