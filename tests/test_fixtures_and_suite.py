@@ -1,0 +1,151 @@
+"""The fixtures, their wire documents, the checks' own correctness, and a
+run of the conformance suite against the mock."""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from serin_conformance.checks import (
+    check_capture,
+    check_common,
+    check_n,
+    check_replay_order,
+    check_txt,
+)
+from serin_mock import FIXTURES_DIR, load_fixture
+from serin_mock.__main__ import dump
+
+WIRE = FIXTURES_DIR / "wire"
+SHAPES = ("hub", "single")
+
+
+def wire(shape: str) -> tuple[dict[str, object], list[dict[str, object]], dict[str, str]]:
+    folder = WIRE / shape
+    common = json.loads((folder / "common.json").read_text(encoding="utf-8"))
+    lines = (folder / "replay.jsonl").read_text(encoding="utf-8").splitlines()
+    txt = json.loads((folder / "txt.json").read_text(encoding="utf-8"))
+    return common, [json.loads(line) for line in lines], txt
+
+
+def test_wire_documents_are_up_to_date(tmp_path: Path) -> None:
+    dump(tmp_path)
+    for shape in SHAPES:
+        for name in ("common.json", "replay.jsonl", "txt.json"):
+            fresh = (tmp_path / shape / name).read_text(encoding="utf-8")
+            committed = (WIRE / shape / name).read_text(encoding="utf-8")
+            assert fresh == committed, f"run: python -m serin_mock dump  ({shape}/{name})"
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_wire_documents_conform(shape: str) -> None:
+    common, replay, txt = wire(shape)
+    assert check_common(common) == []
+    # The committed replay ends at replay_end: no heartbeat finding is wanted.
+    findings = check_capture(replay, len(replay) - 1, common)
+    assert [f for f in findings if "heartbeat" not in f] == []
+    assert check_txt(txt, common, txt["auth"]) == []
+
+
+def test_hub_fixture_has_what_the_brief_asks_for() -> None:
+    hub = load_fixture("hub")
+    zones = {z["id"]: z["members"] for z in hub["zones"]}
+    units = {u["addr"]: u for u in hub["units"]}
+    assert any(len(m) == 1 for m in zones.values())
+    assert any(len(m) == 3 for m in zones.values())
+    assert sum(1 for u in units.values() if u["cls"] == "O") == 2
+    assert len(units) == 20
+    assert any(u["reach"] == "unreachable" for u in units.values())
+    assert any(u["obs"].get("filter_sign", "").lower() == "on" for u in units.values())
+    assert any(i["def"] == "unit_fault_recorded" for i in hub["issues"])
+    cooling_only = [
+        u for u in units.values()
+        for c in u["constraints"]
+        if c["kind"] == "mode" and c["enum"] == ["cool", "dry", "fan"]
+    ]  # fmt: skip
+    assert cooling_only
+
+
+def test_single_fixture_is_a_cn105_shape() -> None:
+    single = load_fixture("single")
+    assert single["auth"] == "none"
+    [unit] = single["units"]
+    assert (unit["addr"], unit["zone_id"]) == (1, "z1")
+    kinds = {c["kind"]: c for c in unit["constraints"]}
+    assert "setpoint_heat" in kinds
+    assert "setpoint_cool" in kinds
+    assert kinds["hvane"]["enum"][:5] == ["ll", "l", "c", "r", "rr"]
+    assert {"ambient_temp", "compressor_hz"} <= set(unit["obs"])
+
+
+def test_fixtures_carry_no_real_identifiers() -> None:
+    """Invented MACs use the locally administered prefix 02; no IP addresses."""
+    for path in FIXTURES_DIR.rglob("*.json*"):
+        text = path.read_text(encoding="utf-8")
+        for device_id in re.findall(r'"(?:device_id|id)": ?"([0-9a-f]{12})"', text):
+            assert device_id.startswith("02"), (path, device_id)
+        assert not re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text), path
+
+
+# ----- the checks find what they should ---------------------------------------
+
+
+def test_checks_list_every_missing_member() -> None:
+    common, _, _ = wire("hub")
+    broken = copy.deepcopy(common)
+    device = broken["device"]
+    assert isinstance(device, dict)
+    del device["update"]
+    del device["fw_version"]
+    findings = check_common(broken)
+    assert "common/device: lacks member 'fw_version'" in findings
+    assert "common/device: lacks member 'update'" in findings
+
+
+def test_checks_find_constraint_rule_breaks() -> None:
+    common, _, _ = wire("single")
+    broken = copy.deepcopy(common)
+    zones = broken["zones"]
+    assert isinstance(zones, list)
+    constraints = zones[0]["constraints"]
+    fan = next(c for c in constraints if c["kind"] == "fan")
+    fan["enum"] = ["auto", "quiet", "1"]
+    constraints[:] = [c for c in constraints if c["kind"] != "vane"]
+    findings = check_common(broken)
+    assert any("does not end with 'auto'" in f for f in findings)
+    assert any("lacks a 'vane' constraint" in f for f in findings)
+
+
+def test_checks_find_order_gap_and_subject_errors() -> None:
+    common, replay, _ = wire("hub")
+    assert check_replay_order(["zone", "device", "unit", "seen", "boundary"])
+    gapped = [dict(m) for m in replay]
+    gapped[5]["n"] = 99
+    assert check_n(gapped)
+    wrong_subject = [dict(m) for m in replay]
+    for m in wrong_subject:
+        if m.get("def") == "unit_fault_recorded":
+            m["subject"] = 7  # the address, not the equipment identity 107
+    findings = check_capture(wrong_subject, len(replay) - 1, common)
+    assert any("no unit's equipment_id" in f for f in findings)
+
+
+# ----- the conformance suite against the mock --------------------------------
+
+
+def test_conformance_suite_passes_on_the_mock() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "serin_conformance", "--commands", "-q"],
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
+    assert "28 passed" in result.stdout
