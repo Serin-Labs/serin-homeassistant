@@ -160,6 +160,10 @@ records with `vendor=serin`. Home Assistant's matcher is:
 "zeroconf": [{"type": "_http._tcp.local.", "properties": {"vendor": "serin"}}]
 ```
 
+A record with `vendor=serin` and no `common` key is a Serin controller that
+does not serve the Common API (serin-multi's Pro tier is one). A client
+does not offer it.
+
 ### 4.2 DHCP host name
 
 A controller's DHCP host name starts with `serin-` in any letter case, for
@@ -409,8 +413,10 @@ order of the read and the stream does not matter.
 |---|---|---|---|
 | `device_id` | string | req | 12 lowercase hex characters; the TXT `id` |
 | `model` | string | req | the product's name, the same on every controller of that product |
-| `fw_version` | string | req | the running firmware version |
+| `fw_version` | string or null | req | the running firmware version; `null` when the firmware cannot name it |
 | `update` | object | req | `state` and `available_version`, below |
+
+`device_id` and `model` are never `null`; nor is the top-level `name` (S6).
 
 `update.state` is `unknown`, `current` or `available`. A firmware that
 cannot check for updates sends `unknown`. `update.available_version` is a
@@ -642,8 +648,13 @@ message (section 9).
   `common.crev` of the document it holds, it reads the document again. When
   the document it reads carries a `crev` older than one it has seen since,
   it reads again on the next `boundary`.
-- When `crev` changes, the controller sends a `boundary` at once (9.5), and
-  sends a `zone` or `unit` message for the zone or unit that changed.
+- When `crev` changes, the controller sends a `boundary` at once (9.5).
+  That `boundary` carries the news. A `zone` or `unit` message carries the
+  `crev` of the moment it was made, and a controller need not send one
+  because `crev` changed.
+- A change made through the API shows on `crev` within about 1 s; a change
+  that comes from the bus (a unit joins, a range is read) can take about
+  5 s more.
 
 ## 8. Readings
 
@@ -799,7 +810,7 @@ A client never depends on the order between a `command` message and the
 | `phase` | string | req | `replay_end` once, after the replay; `heartbeat` after it |
 | `adm` | string | req | the request-admission prefix for commands (10.2) |
 | `adm_ms` | integer or null | req | milliseconds left in `adm`'s generation when sent; `null` when the prefix does not expire |
-| `bus` | string | req | `up` or `down`: the link to the units |
+| `bus` | string | req | `up` or `down`: the link to the units. A hint only; availability comes from the `bus_down` issue (Appendix D, note N1) |
 | `crev` | integer | req | the current revision of `GET /api/v1/common` (7.6) |
 | `epoch`, `obs_seq`, `journal_seq`, `cmd_ctr`, `now_us` | integer | opt | serin-multi's resume anchors and clock |
 
@@ -825,7 +836,7 @@ every 30 seconds. **Settled here (S18):**
 
 | Member | Type | | Meaning |
 |---|---|---|---|
-| `fw_version` | string | req | as in 7.2 |
+| `fw_version` | string or null | req | as in 7.2 |
 | `update` | object | req | as in 7.2 |
 
 Sent in the replay and whenever either member changes. Such a change also
@@ -841,7 +852,7 @@ changes `crev`.
 | `shown` | integer | req | the unit whose state the zone shows: the lead, or the lowest-addressed reachable member when the lead is unreachable; `0` when no member is reachable |
 | `members` | array of integers | req | member addresses, ascending |
 | `member_equipment` | array of integers | req | each member's equipment identity, in the order of `members` |
-| `crev` | integer | req | as on `boundary` |
+| `crev` | integer | req | the `crev` at the moment the message was made (7.6) |
 | `equipment_id`, `group_number`, `members_differ` | | opt | serin-multi's members |
 
 The stream carries no constraints; read them from `GET /api/v1/common`. A
@@ -857,7 +868,7 @@ zone that goes away sends nothing; its absence shows in the next
 | `cls` | string | req | `"I"`, `"O"` or `""` |
 | `reach` | string | req | `reachable`, `unreachable` or `unknown` |
 | `climate_action` | string or null | req on `I` | 8.1. Absent on other units |
-| `crev` | integer | req | as on `boundary` |
+| `crev` | integer | req | the `crev` at the moment the message was made (7.6) |
 | `operating_status` | string | opt | serin-multi's member |
 
 The newest `unit` message for an `addr` replaces the one before. A unit
@@ -903,16 +914,18 @@ watermark sends `0`. A client of this API need not use it.
 | Member | Type | | Meaning |
 |---|---|---|---|
 | `def` | string | req | the definition (section 11) |
-| `subject` | integer | req | the subject: `0` for the controller, else a unit's equipment identity (11.1) |
+| `subject` | integer | req | the subject: `0` for the controller, else a unit's bus address, `addr` (11.1) |
 | `state` | string | req | `present` or `cleared` |
 | `occurrence_id` | integer | req | which activation of this issue; it changes when the issue comes back |
-| `fault_code` | string | req on a `unit_fault_recorded` issue | the recorded fault code, as text |
+| `fault_code` | string | opt | on a `unit_fault_recorded` issue: the recorded fault code, as text. Absent when the controller no longer holds the evidence of the record |
 | `active_since_us`, `new`, `restored`, `operator_clear`, `last_transition_seq`, `last_change_seq`, `first_seen_us`, `first_seen_status`, `first_seen_epoch_s`, `last_transition_us`, `cleared_at_us`, `category`, `class`, `kind`, `severity` | | opt | serin-multi's members |
 
 **Settled here (S22).** `fault_code` is a new member. The design says the
 fault issue's entity shows the fault code, and serin-multi's `cond` message
 carries none; the `fault` reading is no substitute, because it shows what
 the unit reports now while the issue stays until an operator clears it.
+The member is optional: a controller that no longer holds the evidence of
+the record leaves it out, and a client shows the issue without a code.
 
 ### 9.9 `command` and `refused`
 
@@ -1181,12 +1194,14 @@ other definition.
 |---|---|---|
 | `bus_down` | `0`, the controller | the controller cannot reach the units' bus or link |
 | `unit_unreachable` | a unit | the unit stopped answering |
-| `unit_fault_recorded` | a unit | the unit recorded a fault. `fault_code` carries it. It stays until it is cleared (11.3) or the unit's input changes |
+| `unit_fault_recorded` | a unit | the unit recorded a fault. `fault_code` carries it while the controller holds the evidence (9.8). It stays until it is cleared (11.3) or the unit's input changes |
 
-**Settled here (S28).** A unit subject is the unit's `equipment_id`, which
-is what serin-multi's condition routes take (`{u16}`). On a unit that was
-never re-addressed or replaced, it equals `addr`. A client finds the unit
-by `equipment_id`.
+**Settled here (S28).** A unit subject is the unit's bus address, `addr`.
+serin-multi's conditions mark each unit definition "subject is a unit
+address", and its REST routes and stream send that. A client joins the
+`addr` to the unit's `equipment_id` through `GET /api/v1/common` (7.3), as
+it does for readings. (An earlier draft of this text said
+`equipment_id`; that was wrong.)
 
 The issue's title and text are the client's own translations keyed by
 `def`. The API sends no text for them. An issue entity follows only the
@@ -1200,6 +1215,8 @@ unreachable.
 ### 11.3 Clearing an issue
 
 `POST /api/v1/conditions/{def}/{subject}/clear`, no body, scope `respond`.
+`{subject}` is the `cond` message's `subject`: `0`, or a unit's `addr`
+(S28).
 
 | Status | Body or type | Meaning |
 |---|---|---|
@@ -1283,7 +1300,7 @@ S32 added, when the design made the static read a static view
 | S25 | 10.3 | `mode` to an off member powers it on first |
 | S26 | 10.4 | a well-formed but unacceptable value is admitted and ends `bad_arg`; only a malformed one is `400` |
 | S27 | 10.6 | the raise rule for `ns_reason` words the design did not map |
-| S28 | 11.1 | a unit issue's subject is its `equipment_id`. In the design since 2026-12-19 |
+| S28 | 11.1 | a unit issue's subject is its `addr`; the client joins it to `equipment_id` through the static read. Corrected 2026-12-19 after serin-multi #2049 (an earlier draft said `equipment_id`) |
 | S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as posted |
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
@@ -1353,3 +1370,9 @@ the mock controller.
 O4 (reading a unit command back) and O5 (the filter reset's gate and its
 reachability rule) were closed by the unit route as serin-multi built it
 (10.8).
+
+**Notes for the client library.** Design notes, not rules of the API:
+
+| # | Section | Note |
+|---|---|---|
+| N1 | 9.5, 11.1 | `bus` on `boundary` is a hint. The library takes availability from the `bus_down` issue, not from `bus` |

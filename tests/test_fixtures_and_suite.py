@@ -182,9 +182,45 @@ def test_checks_find_order_gap_and_subject_errors() -> None:
     wrong_subject = [dict(m) for m in replay]
     for m in wrong_subject:
         if m.get("def") == "unit_fault_recorded":
-            m["subject"] = 7  # the address, not the equipment identity 107
+            m["subject"] = 107  # the equipment identity, not the address 7 (S28)
     findings = check_capture(wrong_subject, len(replay) - 1, common)
-    assert any("no unit's equipment_id" in f for f in findings)
+    assert any("subject 107 is no unit's addr (it is an equipment_id)" in f for f in findings)
+
+
+def test_fw_version_may_be_null_but_identity_may_not() -> None:
+    """7.2: fw_version is null when the firmware cannot name it; device_id and
+    name are never null."""
+    common, replay, _ = wire("single")
+    doc: Any = copy.deepcopy(common)
+    doc["device"]["fw_version"] = None
+    assert check_common(doc) == []
+    device_msg = next(dict(m) for m in replay if m.get("t") == "device")
+    device_msg["fw_version"] = None
+    assert not any("fw_version" in f for f in check_capture([device_msg], 0, common))
+    doc["device"]["device_id"] = None
+    doc["name"] = None
+    findings = check_common(doc)
+    assert any(f.startswith("common/device/device_id:") for f in findings)
+    assert any(f.startswith("common/name:") for f in findings)
+
+
+def test_a_serin_host_without_common_is_named_plainly() -> None:
+    """4.1: vendor=serin and no common key: the host does not serve the Common API."""
+    _, _, txt = wire("hub")
+    pro = {k: v for k, v in txt.items() if k != "common"}
+    assert check_txt(pro, None, None) == [
+        "txt: vendor=serin with no common key: the host does not serve the Common API"
+    ]
+
+
+def test_a_fault_record_may_lack_its_code() -> None:
+    """9.8: fault_code is absent when the controller no longer holds the evidence."""
+    common, replay, _ = wire("hub")
+    faults = [m for m in replay if m.get("def") == "unit_fault_recorded"]
+    assert {m["subject"] for m in faults} == {7, 14}
+    assert "fault_code" not in next(m for m in faults if m["subject"] == 14)
+    findings = check_capture(replay, len(replay) - 1, common)
+    assert [f for f in findings if "heartbeat" not in f] == []  # the replay ends at replay_end
 
 
 # ----- the conformance suite against the mock --------------------------------

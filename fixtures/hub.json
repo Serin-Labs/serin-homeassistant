@@ -138,7 +138,8 @@
   ],
   "issues": [
     {"def": "unit_unreachable", "subject": 5, "state": "present", "occurrence_id": 3},
-    {"def": "unit_fault_recorded", "subject": 107, "state": "present", "occurrence_id": 1, "fault_code": "1500"},
+    {"def": "unit_fault_recorded", "subject": 7, "state": "present", "occurrence_id": 1, "fault_code": "1500"},
+    {"def": "unit_fault_recorded", "subject": 14, "state": "present", "occurrence_id": 1},
     {"def": "unit_unreachable", "subject": 2, "state": "cleared", "occurrence_id": 2}
   ]
 }

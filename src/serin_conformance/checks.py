@@ -241,6 +241,10 @@ def check_common(doc: Any) -> list[str]:
 
 def check_txt(txt: dict[str, str], common: Any, probed_mode: str | None) -> list[str]:
     """The TXT record (section 4.1) against what the host serves."""
+    if txt.get("vendor") == "serin" and "common" not in txt:
+        # 4.1: a Serin controller that does not serve the Common API (serin-multi
+        # Pro is one). A client does not offer it; listing its keys helps no one.
+        return ["txt: vendor=serin with no common key: the host does not serve the Common API"]
     out = schema_findings("txt", txt, "txt")
     if probed_mode and txt.get("auth") and txt["auth"] != probed_mode:
         out.append(f"txt: auth={txt['auth']} but the unauthenticated probe says {probed_mode}")
@@ -367,10 +371,11 @@ def check_capture(messages: list[JSON], replay_end: int | None, common: Any) -> 
         if t == "cond":
             subject = msg.get("subject")
             unit_def = msg.get("def") in ("unit_unreachable", "unit_fault_recorded")
-            if unit_def and subject not in equipment:
+            if unit_def and subject not in units:
+                hint = " (it is an equipment_id)" if subject in equipment else ""
                 out.append(
-                    f"stream cond {msg.get('def')}: subject {subject} is no unit's "
-                    "equipment_id (section 11.1)"
+                    f"stream cond {msg.get('def')}: subject {subject} is no unit's addr{hint} "
+                    "(S28: a unit subject is the unit's addr)"
                 )
             if msg.get("def") == "bus_down" and subject != 0:
                 out.append(f"stream cond bus_down: subject {subject}, expected 0")

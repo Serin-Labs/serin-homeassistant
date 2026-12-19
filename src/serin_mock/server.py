@@ -708,7 +708,7 @@ def hook_fault(mock: MockServer, body: JSON) -> JSON | None:
     unit = mock.controller.units[int(body["unit"])]
     code = str(body["code"])
     mock.controller.set_reading(unit.addr, "fault", code)
-    mock.controller.raise_issue("unit_fault_recorded", unit.equipment_id, fault_code=code)
+    mock.controller.raise_issue("unit_fault_recorded", unit.addr, fault_code=code)  # S28
     return None
 
 

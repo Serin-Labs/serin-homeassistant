@@ -548,10 +548,7 @@ class Controller:
         if self.static_view() == before:
             return
         self.bump_crev()
-        self.publish_boundary("heartbeat")  # S18
-        self.publish(self.msg_unit(unit))
-        if unit.zone_id:
-            self.publish(self.msg_zone(self.zones[unit.zone_id]))
+        self.publish_boundary("heartbeat")  # S18; the boundary carries the news (7.6)
 
     def set_reading(self, addr: int, key: str, value: str) -> None:
         unit = self.units[addr]
@@ -586,9 +583,9 @@ class Controller:
         if unit.zone_id:
             self.publish(self.msg_zone(self.zones[unit.zone_id]))
         if reach == "unreachable":
-            self.raise_issue("unit_unreachable", unit.equipment_id)
+            self.raise_issue("unit_unreachable", unit.addr)  # S28: a unit subject is its addr
         elif reach == "reachable":
-            self.clear_issue("unit_unreachable", unit.equipment_id)
+            self.clear_issue("unit_unreachable", unit.addr)
         self.static_changed(before, unit)
 
     def set_bus(self, bus: str) -> None:
@@ -652,11 +649,8 @@ class Controller:
         else:
             elements.append(copy.deepcopy(element))
         self.bump_crev()
+        # 7.6: the at-once boundary carries the news; no zone or unit message.
         self.publish_boundary("heartbeat")  # S18
-        if target == "zone":
-            self.publish(self.msg_zone(self.zones[str(ident)]))
-        else:
-            self.publish(self.msg_unit(self.units[int(ident)]))
 
     def revoke_subscribers(self, matches: Callable[[str | None], bool]) -> None:
         for subscriber in list(self.subscribers):

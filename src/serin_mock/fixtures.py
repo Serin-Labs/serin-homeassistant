@@ -75,6 +75,11 @@ def expand(raw: JSON) -> JSON:
         else:
             # None: the zone shows the constraints of the unit it shows (S32).
             zone["constraints"] = None
+    addrs = {u["addr"] for u in units}
+    for issue in data.get("issues", []):
+        if issue["def"] != "bus_down" and issue["subject"] not in addrs:
+            # S28: a unit issue's subject is the unit's addr, not its equipment_id.
+            raise FixtureError(f"issue {issue['def']} names subject {issue['subject']}, no addr")
     for unit in units:
         zid = unit.get("zone_id")
         if zid is not None and zid not in {z["id"] for z in data["zones"]}:

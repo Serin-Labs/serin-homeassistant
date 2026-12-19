@@ -367,15 +367,19 @@ async def test_unit_and_zone_commands_share_one_slot(hub: RunningMock, hub_token
 
 async def test_clearing_a_fault(hub: RunningMock, hub_token: str) -> None:
     async with Session(hub, hub_token) as s:
-        # The fault on unit 7 has equipment identity 107 (S28).
+        # The fault on unit 7 (equipment identity 107): the subject is the addr (S28).
         status, body, _ = await s.http.call(
             "POST", "/api/v1/conditions/unit_fault_recorded/107/clear"
         )
+        assert (status, body["type"].rsplit(":", 1)[1]) == (404, "no-such-condition")
+        status, body, _ = await s.http.call(
+            "POST", "/api/v1/conditions/unit_fault_recorded/7/clear"
+        )
         assert (status, body["cleared"]) == (200, True)
-        cond = await s.stream.until(is_t("cond", subject=107))
+        cond = await s.stream.until(is_t("cond", subject=7))
         assert cond["state"] == "cleared"
         status, body, _ = await s.http.call(
-            "POST", "/api/v1/conditions/unit_fault_recorded/107/clear"
+            "POST", "/api/v1/conditions/unit_fault_recorded/7/clear"
         )
         assert (status, body["type"].rsplit(":", 1)[1]) == (409, "wrong-state")
         status, body, _ = await s.http.call("POST", "/api/v1/conditions/unit_unreachable/5/clear")

@@ -203,6 +203,7 @@
 {"t":"obs","n":203,"unit":52,"equipment_id":52,"key":"fault","value":"","seq":4294967466,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
 {"t":"seen","n":204,"seen_seq":0}
 {"t":"cond","n":205,"def":"unit_unreachable","subject":5,"state":"present","occurrence_id":3,"active_since_us":0,"operator_clear":false}
-{"t":"cond","n":206,"def":"unit_fault_recorded","subject":107,"state":"present","occurrence_id":1,"active_since_us":0,"fault_code":"1500","operator_clear":true}
-{"t":"cond","n":207,"def":"unit_unreachable","subject":2,"state":"cleared","occurrence_id":2,"active_since_us":0,"cleared_at_us":0,"operator_clear":false}
-{"t":"boundary","n":208,"phase":"replay_end","adm":"0123456789abcdef-00000001-","adm_ms":300000,"bus":"up","crev":1,"epoch":1,"now_us":0}
+{"t":"cond","n":206,"def":"unit_fault_recorded","subject":7,"state":"present","occurrence_id":1,"active_since_us":0,"fault_code":"1500","operator_clear":true}
+{"t":"cond","n":207,"def":"unit_fault_recorded","subject":14,"state":"present","occurrence_id":1,"active_since_us":0,"operator_clear":true}
+{"t":"cond","n":208,"def":"unit_unreachable","subject":2,"state":"cleared","occurrence_id":2,"active_since_us":0,"cleared_at_us":0,"operator_clear":false}
+{"t":"boundary","n":209,"phase":"replay_end","adm":"0123456789abcdef-00000001-","adm_ms":300000,"bus":"up","crev":1,"epoch":1,"now_us":0}

@@ -26,7 +26,7 @@
       "properties": {
         "device_id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
         "model": {"type": "string", "minLength": 1},
-        "fw_version": {"type": "string", "minLength": 1},
+        "fw_version": {"type": ["string", "null"], "minLength": 1, "description": "null when the firmware cannot name its version"},
         "update": {"$ref": "#/$defs/update"}
       }
     },

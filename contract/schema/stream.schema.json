@@ -49,7 +49,7 @@
       "type": "object",
       "required": ["fw_version", "update"],
       "properties": {
-        "fw_version": {"type": "string", "minLength": 1},
+        "fw_version": {"type": ["string", "null"], "minLength": 1, "description": "null when the firmware cannot name its version"},
         "update": {
           "type": "object",
           "required": ["state", "available_version"],
@@ -120,13 +120,11 @@
       "required": ["def", "subject", "state", "occurrence_id"],
       "properties": {
         "def": {"type": "string", "minLength": 1},
-        "subject": {"type": "integer", "minimum": 0},
+        "subject": {"type": "integer", "minimum": 0, "maximum": 255, "description": "0 for the controller, else a unit's addr (S28)"},
         "state": {"enum": ["present", "cleared"]},
         "occurrence_id": {"type": "integer"},
-        "fault_code": {"type": "string"}
-      },
-      "if": {"properties": {"def": {"const": "unit_fault_recorded"}}},
-      "then": {"required": ["fault_code"]}
+        "fault_code": {"type": "string", "description": "optional, on unit_fault_recorded only: absent when the controller no longer holds the evidence"}
+      }
     },
     "outcome": {
       "type": "object",

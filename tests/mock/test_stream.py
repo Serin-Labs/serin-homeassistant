@@ -95,8 +95,8 @@ async def test_constraint_change_moves_crev_at_once(hub: RunningMock, hub_token:
     await http.hook("constraint", {"target": "zone", "id": "z4", "element": element})
     boundary = await stream.until(is_t("boundary"))
     assert boundary["crev"] != before
-    zone = await stream.until(is_t("zone", id="z4"))
-    assert zone["crev"] == boundary["crev"]
+    # 7.6: the boundary carries the news; no zone message is owed.
+    assert not [m for m in stream.messages if m.get("t") == "zone" and m["n"] > replay[-1]["n"]]
     _status, common, _ = await http.call("GET", "/api/v1/common")
     assert common["common"]["crev"] == boundary["crev"]
     z4 = next(z for z in common["zones"] if z["id"] == "z4")
@@ -176,9 +176,9 @@ async def test_a_mixed_zone_follows_its_shown_unit(hub: RunningMock, hub_token: 
     assert z1_hvane(common) == (True, ["stopped", "swing"])  # unit 1's
     http = Http(hub)
     await http.hook("reach", {"unit": 1, "reach": "unreachable"})
-    boundary = await stream.until(lambda m: m.get("t") == "boundary" and m["crev"] != crev)
-    zone = await stream.until(is_t("zone", id="z1", crev=boundary["crev"]))
+    zone = await stream.until(is_t("zone", id="z1"))
     assert zone["shown"] == 2
+    boundary = await stream.until(lambda m: m.get("t") == "boundary" and m["crev"] != crev)
     common = await common_of(hub, hub_token)
     assert common["common"] == {"version": 1, "crev": boundary["crev"]}
     assert z1_hvane(common) == (False, None)  # unit 2's

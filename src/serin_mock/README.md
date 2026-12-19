@@ -40,7 +40,7 @@ background thread for synchronous callers.
 - The static read as a static view (contract S31): a reading never changes
   the bytes of `GET /api/v1/common`; a constraint change, an update offer,
   a unit's first filter sign, or a zone that shows another unit (S32) does,
-  and moves `crev`.
+  and moves `crev`, which the at-once boundary carries.
 - The stream: replay in contract order, then changes, then a heartbeat every
   `heartbeat_s`; `n` from 1 with no gap; closes `1008`, `1013`, `4002`,
   `4003`.
@@ -79,13 +79,13 @@ controller serves them. All answer `200`.
 | `stream/skip` | `{}` | the next message's `n` skips one number |
 | `tokens/revoke` | `{}` | every token revoked; their streams close `4002` |
 | `password` | `{"password": "..."}` or `null` | password set or removed; tokens and sessions end |
-| `constraint` | `{"target": "zone", "id": "z4", "element": {...}}` | one constraint element replaced; `crev` moves; boundary, then the zone or unit message |
+| `constraint` | `{"target": "zone", "id": "z4", "element": {...}}` | one constraint element replaced; `crev` moves; a boundary at once and no zone or unit message (contract 7.6) |
 | `update` | `{"available_version": "1.6.0"}` (none: current) | `device` message; `crev` moves; boundary |
 | `obs` | `{"unit": 1, "key": "intake_temp", "value": "22.0"}` | one reading changes |
 | `unconfirm-next` | `{}` | the next command ends `unconfirmed` and changes nothing |
 | `stream/drop-refused` | `{"count": 1}` | the next `count` `refused` messages are not sent, as when the controller's refusal ring overflows (S23); the outcome stays readable by id |
 | `generation/roll` | `{}` | a new request-id generation now; the old one retires |
-| `fault` | `{"unit": 8, "code": "6602"}` | `fault` reading, and `unit_fault_recorded` raised with `fault_code` |
+| `fault` | `{"unit": 8, "code": "6602"}` | `fault` reading, and `unit_fault_recorded` raised for the unit's `addr` (S28) with `fault_code` |
 
 `GET /_mock/txt` returns the TXT record the controller would announce (the
 mock has no mDNS responder). `GET /_mock/stats` returns request counts.
