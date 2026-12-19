@@ -5,8 +5,8 @@ contract it talks to them through.
 
 Status: no integration yet. This repository holds the contract every Serin
 firmware serves to integrations (the **Common API**), example documents, a
-mock controller and a conformance suite. The integration and its client
-library follow.
+mock controller, a conformance suite, and the client library `aioserin`.
+The integration follows.
 
 ## Layout
 
@@ -17,7 +17,7 @@ library follow.
 | `src/serin_mock/` | A mock controller that serves the Common API from the fixtures over HTTP and WebSocket |
 | `src/serin_conformance/` | A pytest suite that checks a host (the mock or a real controller) against the contract |
 | `tests/` | Tests of the repository and of the mock |
-| `packages/aioserin/` | The place of the client library, published to PyPI later. Not written yet |
+| `packages/aioserin/` | `aioserin`, the async client library of the Common API: its own package, published to PyPI later. See `packages/aioserin/README.md` |
 | `custom_components/serin/` | The Home Assistant integration. Absent until it exists (below) |
 
 There is no `custom_components/serin/` folder yet. The Marketplace installs
@@ -35,11 +35,13 @@ python3.14 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
 pip install --no-deps -e .
+pip install --no-deps -e packages/aioserin
 
 ruff check .
 ruff format --check .
 mypy
 pytest
+(cd packages/aioserin && mypy && pytest --cov=aioserin --cov-fail-under=95)
 ```
 
 These are the steps of `.github/workflows/ci.yml`, which runs them on every

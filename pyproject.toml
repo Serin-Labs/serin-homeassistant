@@ -3,9 +3,9 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 # The repository's development project: the mock controller and the
-# conformance suite. It is not published. The library `aioserin` gets its
-# own pyproject.toml under packages/aioserin/ when it is written, and that
-# one is published to PyPI.
+# conformance suite. It is not published. The library `aioserin` has its
+# own pyproject.toml under packages/aioserin/, and that one is published to
+# PyPI.
 [project]
 name = "serin-homeassistant-tools"
 version = "0.1.0"

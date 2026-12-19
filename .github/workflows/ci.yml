@@ -1,7 +1,8 @@
 name: CI
 
-# Lint, type check and tests for the mock controller and the conformance
-# suite. README.md ("Checks") lists the same steps to run locally.
+# Lint, type check and tests for the mock controller, the conformance suite
+# and the client library aioserin. README.md ("Checks") lists the same steps
+# to run locally.
 on:
   push:
     branches: [main]
@@ -49,3 +50,21 @@ jobs:
       - run: python -m pip install --no-deps -e .
       - name: Tests of the repository and the mock
         run: pytest
+
+  aioserin:
+    # The client library: its own package, type-checked strictly and tested
+    # against the mock controller on loopback.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/aioserin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r ../../requirements-dev.txt
+      - run: python -m pip install --no-deps -e ../.. -e .
+      - run: mypy
+      - name: Tests of aioserin against the mock, with coverage
+        run: pytest --cov=aioserin --cov-report=term-missing --cov-fail-under=95
