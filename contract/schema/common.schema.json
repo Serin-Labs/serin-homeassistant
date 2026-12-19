@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serin.invalid/common-api/v1/common.schema.json",
+  "title": "GET /api/v1/common, Common API version 1",
+  "description": "contract/common-api-v1.md section 7. Unknown members are allowed everywhere.",
+  "type": "object",
+  "required": ["common", "device", "name", "units", "zones"],
+  "properties": {
+    "common": {
+      "type": "object",
+      "required": ["version", "crev"],
+      "properties": {
+        "version": {"type": "integer", "minimum": 1},
+        "crev": {"type": "integer"}
+      }
+    },
+    "device": {"$ref": "#/$defs/device"},
+    "name": {"type": "string", "minLength": 1},
+    "units": {"type": "array", "items": {"$ref": "#/$defs/unit"}},
+    "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}}
+  },
+  "$defs": {
+    "device": {
+      "type": "object",
+      "required": ["device_id", "model", "fw_version", "update"],
+      "properties": {
+        "device_id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "model": {"type": "string", "minLength": 1},
+        "fw_version": {"type": "string", "minLength": 1},
+        "update": {"$ref": "#/$defs/update"}
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": ["state", "available_version"],
+      "properties": {
+        "state": {"type": "string", "description": "unknown, current or available; other words are unknown"},
+        "available_version": {"type": ["string", "null"]}
+      },
+      "if": {"properties": {"state": {"const": "available"}}},
+      "then": {"properties": {"available_version": {"type": "string", "minLength": 1}}},
+      "else": {"properties": {"available_version": {"type": "null"}}}
+    },
+    "unit": {
+      "type": "object",
+      "required": ["addr", "equipment_id", "cls", "model", "zone_id"],
+      "properties": {
+        "addr": {"type": "integer", "minimum": 0, "maximum": 255},
+        "equipment_id": {"type": "integer", "minimum": 0},
+        "cls": {"enum": ["I", "O", ""]},
+        "model": {"type": ["string", "null"]},
+        "zone_id": {"type": ["string", "null"], "pattern": "^z[0-9]+$"},
+        "name": {"type": "string"},
+        "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}}
+      },
+      "if": {"properties": {"cls": {"const": "I"}}},
+      "then": {"required": ["constraints"]}
+    },
+    "zone": {
+      "type": "object",
+      "required": ["id", "equipment_id", "name", "lead", "members", "constraints"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^z[0-9]+$"},
+        "equipment_id": {"type": "integer", "minimum": 0},
+        "name": {"type": "string"},
+        "lead": {"type": "integer", "minimum": 0, "maximum": 255},
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["unit", "equipment_id"],
+            "properties": {
+              "unit": {"type": "integer", "minimum": 0, "maximum": 255},
+              "equipment_id": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}}
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": ["min", "max"],
+      "properties": {
+        "min": {"type": "number"},
+        "max": {"type": "number"}
+      }
+    },
+    "constraint": {
+      "type": "object",
+      "required": ["kind", "available", "basis", "enum"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1},
+        "available": {"type": "boolean"},
+        "basis": {"type": "string"},
+        "enum": {"type": ["array", "null"], "items": {"type": "string"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["setpoint", "setpoint_heat", "setpoint_cool"]}}},
+          "then": {
+            "required": ["unit", "step", "ranges"],
+            "properties": {
+              "unit": {"const": "C"},
+              "step": {"enum": [0.5, 1.0]},
+              "enum": {"type": "null"},
+              "range": {
+                "anyOf": [
+                  {"type": "null"},
+                  {
+                    "type": "object",
+                    "required": ["min", "max", "step"],
+                    "properties": {
+                      "min": {"type": "number"},
+                      "max": {"type": "number"},
+                      "step": {"type": "number"}
+                    }
+                  }
+                ]
+              },
+              "ranges": {
+                "type": "object",
+                "propertyNames": {"enum": ["cool", "heat", "dry", "auto"]},
+                "additionalProperties": {
+                  "anyOf": [{"type": "null"}, {"$ref": "#/$defs/range"}]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["setpoint_heat", "setpoint_cool"]}}},
+          "then": {
+            "properties": {
+              "ranges": {"propertyNames": {"const": "auto"}}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {"enum": ["power", "mode", "fan", "vane", "hvane", "filter_reset"]},
+              "available": {"const": true}
+            }
+          },
+          "then": {"properties": {"enum": {"type": "array", "minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "power"}, "available": {"const": true}}},
+          "then": {"properties": {"enum": {"const": ["on", "off"]}}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "mode"}, "available": {"const": true}}},
+          "then": {
+            "properties": {
+              "enum": {"items": {"enum": ["cool", "heat", "dry", "fan", "auto"]}, "uniqueItems": true}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "filter_reset"}, "available": {"const": true}}},
+          "then": {"properties": {"enum": {"const": ["confirmed"]}}}
+        }
+      ]
+    }
+  }
+}

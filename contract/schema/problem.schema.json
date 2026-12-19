@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serin.invalid/common-api/v1/problem.schema.json",
+  "title": "Problem Details (RFC 9457) as a Serin controller sends them",
+  "description": "contract/common-api-v1.md section 2 and Appendix B. A client matches on the slug after the last ':' of type, or after '#' of an IANA type.",
+  "type": "object",
+  "required": ["type", "title", "status"],
+  "properties": {
+    "type": {"type": "string", "minLength": 1},
+    "title": {"type": "string"},
+    "status": {"type": "integer", "minimum": 400, "maximum": 599}
+  }
+}
