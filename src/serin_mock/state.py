@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import re
 import secrets
 import time
@@ -74,7 +75,7 @@ class Zone:
     id: str
     name: str
     members: list[int]
-    constraints: list[JSON]
+    constraints: list[JSON] | None  # None: those of the unit the zone shows (S32)
 
     @property
     def lead(self) -> int:
@@ -278,33 +279,38 @@ class Controller:
 
     # ----- documents ------------------------------------------------------------
 
-    def setpoint_range(self, element: JSON, mode: str | None) -> JSON | None:
-        rng = element.get("ranges", {}).get(mode) if mode else None
-        if rng is None:
-            return None
-        return {"min": rng["min"], "max": rng["max"], "step": element["step"]}
-
-    def filter_reset_available(self, unit: Unit) -> bool:
-        """7.5.4, serin-multi's gate: a current, valid filter sign, lit or clear."""
+    def filter_sign_current(self, unit: Unit) -> bool:
+        """The unit route's gate (10.8): a current filter sign, lit or clear."""
         reading = unit.obs.get("filter_sign")
         if reading is None:
             return False
         return time.monotonic() - reading.time <= STALE_AFTER_S
 
-    def render_constraints(
-        self, elements: list[JSON], mode: str | None, unit: Unit | None = None
-    ) -> list[JSON]:
+    def render_constraints(self, unit: Unit) -> list[JSON]:
+        """A unit's constraints as the static read shows them (S31): nothing
+        follows the current mode or the age of a reading."""
         out = []
-        for element in elements:
+        for element in unit.constraints:
             e = copy.deepcopy(element)
-            if e["kind"] == "setpoint":
-                e["range"] = self.setpoint_range(e, mode)
-                # S10: serin-multi's meaning, the current mode's range is known.
-                e["available"] = bool(element.get("available")) and e["range"] is not None
-            if e["kind"] == "filter_reset" and unit is not None:
-                e["available"] = self.filter_reset_available(unit)  # S12: no crev move
+            if e["kind"] == "filter_reset":
+                # S12: the unit reports a filter sign at all, of any age.
+                e["available"] = "filter_sign" in unit.obs
             out.append(e)
         return out
+
+    def zone_constraints(self, zone: Zone) -> list[JSON]:
+        """Those of the unit the zone shows (S32), never `filter_reset` (R3)."""
+        if zone.constraints is not None:
+            return copy.deepcopy(zone.constraints)
+        unit = self.units[self.shown(zone) or zone.lead]
+        return [c for c in self.render_constraints(unit) if c["kind"] != "filter_reset"]
+
+    def static_view(self) -> str:
+        """The static read's bytes without `crev`: what a change must leave
+        alone unless it is a change of configuration (S31)."""
+        doc = self.common()
+        del doc["common"]["crev"]
+        return json.dumps(doc, sort_keys=True)
 
     def shown(self, zone: Zone) -> int:
         reachable = [a for a in zone.members if self.units[a].reach == "reachable"]
@@ -325,13 +331,10 @@ class Controller:
             doc["zone_id"] = unit.zone_id
             if unit.cls == "O":
                 doc["name"] = unit.name or ""
-            doc["constraints"] = self.render_constraints(
-                unit.constraints, mode_word(unit.value("mode")), unit
-            )
+            doc["constraints"] = self.render_constraints(unit)
             units.append(doc)
         zones = []
         for zone in self.zones.values():
-            show = self.shown(zone) or zone.lead
             zones.append(
                 {
                     "id": zone.id,
@@ -342,9 +345,7 @@ class Controller:
                         {"unit": a, "equipment_id": self.units[a].equipment_id}
                         for a in zone.members
                     ],
-                    "constraints": self.render_constraints(
-                        zone.constraints, mode_word(self.units[show].value("mode"))
-                    ),
+                    "constraints": self.zone_constraints(zone),
                 }
             )
         return {
@@ -541,8 +542,20 @@ class Controller:
 
     # ----- changes --------------------------------------------------------------
 
+    def static_changed(self, before: str, unit: Unit) -> None:
+        """After a reading or a reach change: when the static read changed
+        anyway (a first filter sign, a zone's shown unit, S32), move `crev`."""
+        if self.static_view() == before:
+            return
+        self.bump_crev()
+        self.publish_boundary("heartbeat")  # S18
+        self.publish(self.msg_unit(unit))
+        if unit.zone_id:
+            self.publish(self.msg_zone(self.zones[unit.zone_id]))
+
     def set_reading(self, addr: int, key: str, value: str) -> None:
         unit = self.units[addr]
+        static_before = self.static_view()
         self.seq += 1
         unit.obs[key] = Reading(value, time.monotonic(), self.seq)
         self.publish(self.msg_obs(unit, key))
@@ -554,11 +567,13 @@ class Controller:
                 self.publish(after)
         if unit.zone_id and key in ("power", "mode", "target_temp", "fan", "vane"):
             self.publish(self.msg_zone(self.zones[unit.zone_id]))
+        self.static_changed(static_before, unit)
 
     def set_reach(self, addr: int, reach: str) -> None:
         unit = self.units[addr]
         if unit.reach == reach:
             return
+        before = self.static_view()
         unit.reach = reach
         if reach == "reachable":
             # Fresh readings: the unit answered again.
@@ -574,6 +589,7 @@ class Controller:
             self.raise_issue("unit_unreachable", unit.equipment_id)
         elif reach == "reachable":
             self.clear_issue("unit_unreachable", unit.equipment_id)
+        self.static_changed(before, unit)
 
     def set_bus(self, bus: str) -> None:
         if bus == self.bus:
@@ -623,6 +639,8 @@ class Controller:
         """Replace one constraint element of a zone or unit. Moves `crev`."""
         if target == "zone":
             zone = self.zones[str(ident)]
+            if zone.constraints is None:
+                zone.constraints = self.zone_constraints(zone)  # hold them from now on
             elements = zone.constraints
         else:
             unit = self.units[int(ident)]
@@ -651,7 +669,7 @@ class Controller:
         """`none` when `unit` can take the value now, else the ns_reason."""
         element = unit.constraint(kind)
         if kind == "filter_reset":
-            if element is None or not self.filter_reset_available(unit):
+            if element is None or not self.filter_sign_current(unit):
                 return "unsupported"  # S30, as serin-multi's command route
             return "none" if value == "confirmed" else "bad_arg"
         if element is None or not element.get("available"):

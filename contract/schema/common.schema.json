@@ -113,20 +113,6 @@
               "unit": {"const": "C"},
               "step": {"enum": [0.5, 1.0]},
               "enum": {"type": "null"},
-              "range": {
-                "anyOf": [
-                  {"type": "null"},
-                  {
-                    "type": "object",
-                    "required": ["min", "max", "step"],
-                    "properties": {
-                      "min": {"type": "number"},
-                      "max": {"type": "number"},
-                      "step": {"type": "number"}
-                    }
-                  }
-                ]
-              },
               "ranges": {
                 "type": "object",
                 "propertyNames": {"enum": ["cool", "heat", "dry", "auto"]},

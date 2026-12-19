@@ -60,7 +60,6 @@ def expand(raw: JSON) -> JSON:
         unit.setdefault("name", None)
         unit["constraints"] = resolve(unit.get("constraints", []), f"unit {addr}")
 
-    by_addr = {u["addr"]: u for u in units}
     for zone in data["zones"]:
         members = sorted(
             u["addr"] for u in units if u.get("zone_id") == zone["id"] and u["cls"] == "I"
@@ -74,12 +73,8 @@ def expand(raw: JSON) -> JSON:
         if "constraints" in zone:
             zone["constraints"] = resolve(zone["constraints"], f"zone {zone['id']}")
         else:
-            # A zone never lists filter_reset: it is a unit command (owner ruling R3).
-            zone["constraints"] = [
-                copy.deepcopy(c)
-                for c in by_addr[members[0]]["constraints"]
-                if c["kind"] != "filter_reset"
-            ]
+            # None: the zone shows the constraints of the unit it shows (S32).
+            zone["constraints"] = None
     for unit in units:
         zid = unit.get("zone_id")
         if zid is not None and zid not in {z["id"] for z in data["zones"]}:

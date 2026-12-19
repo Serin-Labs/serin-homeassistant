@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 import aiohttp
 
 from serin_conformance.checks import check_capture, check_common
@@ -102,39 +105,86 @@ async def test_constraint_change_moves_crev_at_once(hub: RunningMock, hub_token:
     await stream.close()
 
 
-async def test_mode_change_does_not_move_crev(hub: RunningMock, hub_token: str) -> None:
-    """S12: members that follow the current mode do not move crev."""
-    http = Http(hub, hub_token)
-    _, before, _ = await http.call("GET", "/api/v1/common")
-    await http.hook("obs", {"unit": 4, "key": "mode", "value": "heat"})
-    _, after, _ = await http.call("GET", "/api/v1/common")
-    await http.close()
-    assert before["common"]["crev"] == after["common"]["crev"]
-    sp = next(
-        c
-        for z in after["zones"]
-        if z["id"] == "z4"
-        for c in z["constraints"]
-        if c["kind"] == "setpoint"
-    )
-    assert sp["range"] == {"min": 17.0, "max": 28.0, "step": 0.5}  # heat's range now
-    assert sp["available"] is True
+async def common_bytes(mock: RunningMock, token: str) -> bytes:
+    """The static read exactly as served."""
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(
+            mock.url + "/api/v1/common", headers={"Authorization": f"Bearer {token}"}
+        ) as resp,
+    ):
+        assert resp.status == 200
+        return await resp.read()
 
 
-async def test_setpoint_available_follows_the_current_mode(hub: RunningMock) -> None:
-    """S10: `available` means the current mode's range is known; `ranges` stays."""
+async def test_readings_leave_the_static_read_alone(hub: RunningMock, hub_token: str) -> None:
+    """S31: a change in a reading never changes the static read's bytes."""
+    before = await common_bytes(hub, hub_token)
     http = Http(hub)
-    await http.hook("obs", {"unit": 4, "key": "mode", "value": "fan"})
-    token = await token_for(hub)
-    reader = Http(hub, token)
-    _, common, _ = await reader.call("GET", "/api/v1/common")
-    await reader.close()
+    for unit, key, value in (
+        (4, "mode", "heat"),
+        (4, "mode", "fan"),  # a mode with no setpoint
+        (4, "target_temp", "23.5"),
+        (4, "intake_temp", "19.0"),
+        (4, "filter_sign", "OFF"),
+        (8, "mode", "auto_cool"),
+        (6, "fan", "high"),
+    ):
+        await http.hook("obs", {"unit": unit, "key": key, "value": value})
+    await http.hook("reach", {"unit": 2, "reach": "unreachable"})  # not z1's shown unit
+    await http.hook("reach", {"unit": 4, "reach": "unreachable"})  # z4 shows no one now
+    hub.controller.units[4].obs["filter_sign"].time -= 3600.0  # the sign grows old
     await http.close()
-    z4 = next(z for z in common["zones"] if z["id"] == "z4")
-    sp = next(c for c in z4["constraints"] if c["kind"] == "setpoint")
-    assert (sp["available"], sp["range"]) == (False, None)
-    assert sp["ranges"]["heat"] == {"min": 17.0, "max": 28.0}
+    after = await common_bytes(hub, hub_token)
+    assert after == before
+    common = json.loads(after)
+    sp = next(c for c in common["units"][3]["constraints"] if c["kind"] == "setpoint")
+    assert sp["available"] is True  # S10: any mode's range is known
+    assert "range" not in sp
+    fr = next(c for c in common["units"][3]["constraints"] if c["kind"] == "filter_reset")
+    assert fr["available"] is True  # S12: a sign of any age
     assert check_common(common) == []
+
+
+async def test_a_configuration_change_changes_the_bytes_and_crev(
+    hub: RunningMock, hub_token: str
+) -> None:
+    before = await common_bytes(hub, hub_token)
+    http = Http(hub)
+    element = {"kind": "vane", "available": True, "basis": "test", "enum": ["auto", "swing"]}
+    await http.hook("constraint", {"target": "unit", "id": 4, "element": element})
+    await http.close()
+    after = await common_bytes(hub, hub_token)
+    assert after != before
+    assert json.loads(after)["common"]["crev"] != json.loads(before)["common"]["crev"]
+
+
+async def test_a_mixed_zone_follows_its_shown_unit(hub: RunningMock, hub_token: str) -> None:
+    """S32: z1's lead has a horizontal vane, its other members do not. When the
+    lead is unreachable the zone shows unit 2, its constraints change, and
+    `crev` with them."""
+    stream = await Stream(hub, hub_token).open()
+    replay = await stream.replay()
+    crev = replay[-1]["crev"]
+    common = await common_of(hub, hub_token)
+
+    def z1_hvane(doc: dict[str, Any]) -> tuple[bool, list[str] | None]:
+        z1 = next(z for z in doc["zones"] if z["id"] == "z1")
+        element = next(c for c in z1["constraints"] if c["kind"] == "hvane")
+        return element["available"], element["enum"]
+
+    assert z1_hvane(common) == (True, ["stopped", "swing"])  # unit 1's
+    http = Http(hub)
+    await http.hook("reach", {"unit": 1, "reach": "unreachable"})
+    boundary = await stream.until(lambda m: m.get("t") == "boundary" and m["crev"] != crev)
+    zone = await stream.until(is_t("zone", id="z1", crev=boundary["crev"]))
+    assert zone["shown"] == 2
+    common = await common_of(hub, hub_token)
+    assert common["common"] == {"version": 1, "crev": boundary["crev"]}
+    assert z1_hvane(common) == (False, None)  # unit 2's
+    await http.hook("reach", {"unit": 1, "reach": "reachable"})
+    await http.close()
+    await stream.close()
 
 
 async def test_update_offer_sends_device_and_crev(hub: RunningMock, hub_token: str) -> None:

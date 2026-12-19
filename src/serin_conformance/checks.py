@@ -48,6 +48,11 @@ ONOFF_KEYS = {"power", "operation_on", "filter_sign"}
 MODE_READINGS = {*MODES, "auto_heat", "auto_cool"}
 WORD_KEYS = {"fan": "fan", "vane": "vane", "hvane": "hvane"}
 REPLAY_ORDER = ["device", "zone", "unit", "obs", "seen", "cond", "boundary"]
+# The static read is a static view (S31): members that follow the bus are
+# on the stream only. Seen times are any member whose name holds "seen".
+LIVE_UNIT_MEMBERS = ("reach", "climate_action", "operating_status", "status", "fault")
+LIVE_ZONE_MEMBERS = ("shown", "members_differ")
+MODE_MEMBERS = ("range", "reported_range")
 
 
 @cache
@@ -124,15 +129,26 @@ def check_constraints(constraints: list[JSON], where: str) -> list[str]:
                 out += range_findings(rng, step, f"{where}/setpoint", f"ranges.{mode_key}")
             if isinstance(modes, list) and mode_key not in modes:
                 out.append(f"{where}/setpoint: ranges has '{mode_key}', not in the mode enum")
-        rng = element.get("range")
-        if isinstance(rng, dict) and rng.get("step") != step:
-            out.append(f"{where}/setpoint: range.step {rng.get('step')} differs from step {step}")
-        if "range" in element and element.get("available") is not (rng is not None):
+        for mode_key in modes if isinstance(modes, list) else []:
+            if mode_key != "fan" and mode_key in MODES and mode_key not in element["ranges"]:
+                out.append(
+                    f"{where}/setpoint: ranges has no key for '{mode_key}', which the mode "
+                    "enum offers (S10: the keys follow the mode list)"
+                )
+        any_known = any(isinstance(r, dict) for r in element["ranges"].values())
+        if isinstance(element.get("available"), bool) and element["available"] is not any_known:
             out.append(
-                f"{where}/setpoint: available is {element.get('available')} but range is "
-                f"{'null' if rng is None else 'known'} (S10: available means the current "
-                "mode's range is known)"
+                f"{where}/setpoint: available is {str(element['available']).lower()} but "
+                f"{'a' if any_known else 'no'} mode's range is known (S10: available while "
+                "any mode's range is known)"
             )
+    if element:
+        for member in MODE_MEMBERS:
+            if member in element:
+                out.append(
+                    f"{where}/setpoint: carries '{member}', which follows the current mode; "
+                    "the static read leaves it out (S10, S31)"
+                )
     return out
 
 
@@ -151,6 +167,24 @@ def range_findings(rng: JSON, step: Any, where: str, name: str) -> list[str]:
     return out
 
 
+def draft_finding(version: int) -> str:
+    return (
+        f"common: the host serves a draft (common.version {version}), not version "
+        f"{COMMON_VERSION}; its members were not checked"
+    )
+
+
+def live_findings(obj: JSON, names: tuple[str, ...], where: str, seen_times: bool) -> list[str]:
+    """Members that follow the bus have no place in the static read (S31)."""
+    found = [n for n in names if n in obj]
+    if seen_times:
+        found += [n for n in obj if "seen" in n and n not in found]
+    return [
+        f"{where}: carries '{n}', which follows the bus; the static read leaves it out (S31)"
+        for n in found
+    ]
+
+
 def check_common(doc: Any) -> list[str]:
     """GET /api/v1/common (section 7)."""
     out = schema_findings("common", doc, "common")
@@ -158,7 +192,8 @@ def check_common(doc: Any) -> list[str]:
         return out
     version = doc.get("common", {}).get("version") if isinstance(doc.get("common"), dict) else None
     if isinstance(version, int) and version < COMMON_VERSION:
-        out.append(f"common: version {version} is below {COMMON_VERSION}")
+        # A draft lacks members by its nature; listing them helps no one (7.1).
+        return [draft_finding(version)]
     update = (
         (doc.get("device") or {}).get("update") if isinstance(doc.get("device"), dict) else None
     )
@@ -168,6 +203,7 @@ def check_common(doc: Any) -> list[str]:
     zones = {z.get("id"): z for z in doc.get("zones") or [] if isinstance(z, dict)}
     for addr, unit in units.items():
         where = f"common/units/{addr}"
+        out += live_findings(unit, LIVE_UNIT_MEMBERS, where, seen_times=True)
         if unit.get("cls") == "I" and isinstance(unit.get("constraints"), list):
             out += check_constraints(unit["constraints"], where)
         zid = unit.get("zone_id")
@@ -177,6 +213,7 @@ def check_common(doc: Any) -> list[str]:
             out.append(f"{where}: an outdoor unit has zone_id {zid!r}")
     for zid, zone in zones.items():
         where = f"common/zones/{zid}"
+        out += live_findings(zone, LIVE_ZONE_MEMBERS, where, seen_times=False)
         members = [m.get("unit") for m in zone.get("members") or [] if isinstance(m, dict)]
         if any(not isinstance(a, int) for a in members):
             out.append(f"{where}: a member's 'unit' is not a whole number")

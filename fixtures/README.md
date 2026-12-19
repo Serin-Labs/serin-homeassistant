@@ -34,11 +34,12 @@ A fixture is the mock's input, not a wire document. Its members:
 | `device`, `name` | as in `GET /api/v1/common` |
 | `bus` | `up` or `down` at start |
 | `constraint_sets` | named lists of constraint elements, so units can share one |
-| `zones` | `id` and `name`; optional `constraints` (a set name), otherwise the lead unit's set without `filter_reset`. Members are the indoor units whose `zone_id` names the zone, the lowest address leading |
+| `zones` | `id` and `name`; optional `constraints` (a set name, held fixed), otherwise those of the unit the zone shows, without `filter_reset` (contract S32). Members are the indoor units whose `zone_id` names the zone, the lowest address leading |
 | `units` | `addr`, optional `equipment_id` (default `addr`), `cls`, optional `model` (left out where the firmware has no name for the unit, as on the hub), `zone_id`, optional `name`, `constraints` (a set name), `obs` (key to value text), optional `reach` (default `reachable`), optional `climate_action` (default derived from the readings), optional `obs_age_s` (how old its readings are at start) |
 | `issues` | `cond` members: `def`, `subject`, `state`, `occurrence_id`, and `fault_code` where it applies |
 
-The mock fills in `range` and `available` on the setpoint element from
-the unit's current mode, `available` on `filter_reset` from the unit's `filter_sign` reading
-(the value in the fixture is ignored), and everything the stream needs
-(`crev`, `adm`, ages, sequence numbers).
+The mock fills in `available` on `filter_reset` (true while the unit has a
+`filter_sign` reading of any age; the value in the fixture is ignored) and
+everything the stream needs (`crev`, `adm`, ages, sequence numbers). The
+setpoint element is served as the fixture writes it, with no `range`: the
+static read is a static view (contract S31).

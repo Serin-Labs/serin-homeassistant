@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -141,6 +142,37 @@ def test_checks_find_constraint_rule_breaks() -> None:
     assert any("lists 'setpoint_heat'" in f for f in findings)
 
 
+def test_checks_find_what_follows_the_bus() -> None:
+    """S31: the static read carries no live member and nothing that follows the mode."""
+    common, _, _ = wire("hub")
+    broken: Any = copy.deepcopy(common)
+    unit = broken["units"][0]
+    unit["reach"] = "reachable"
+    unit["last_seen_ms"] = 1200
+    broken["zones"][0]["shown"] = 1
+    setpoint = next(c for c in unit["constraints"] if c["kind"] == "setpoint")
+    setpoint["range"] = {"min": 17.0, "max": 28.0, "step": 0.5}
+    del setpoint["ranges"]["dry"]
+    findings = check_common(broken)
+    for member in ("reach", "last_seen_ms"):
+        assert f"common/units/1: carries '{member}', which follows the bus" in " ".join(findings)
+    assert any("zones/z1: carries 'shown'" in f for f in findings)
+    assert any("setpoint: carries 'range'" in f for f in findings)
+    assert any("ranges has no key for 'dry'" in f for f in findings)
+    for c in (c for z in broken["zones"] for c in z["constraints"] if c["kind"] == "setpoint"):
+        c["ranges"] = dict.fromkeys(c["ranges"])  # no range known, yet available
+    assert any("available is true but no mode's range is known" in f for f in check_common(broken))
+
+
+def test_a_draft_is_reported_plainly() -> None:
+    """7.1: common.version 0 is a draft, said once instead of member by member."""
+    draft = {"common": {"version": 0, "crev": 1}, "units": [{"addr": 1}]}
+    assert check_common(draft) == [
+        "common: the host serves a draft (common.version 0), not version 1; "
+        "its members were not checked"
+    ]
+
+
 def test_checks_find_order_gap_and_subject_errors() -> None:
     common, replay, _ = wire("hub")
     assert check_replay_order(["zone", "device", "unit", "seen", "boundary"])
@@ -229,6 +261,8 @@ def test_suite_accepts_a_skipped_refusal(monkeypatch: pytest.MonkeyPatch) -> Non
         # The unit itself no longer takes power while its zone still offers it:
         # the harmless command ends not_sent with no frame, a refusal.
         def refuse_power(m: RunningMock) -> None:
+            zone = m.controller.zones["z1"]
+            zone.constraints = m.controller.zone_constraints(zone)  # held as they are
             element = m.controller.units[1].constraint("power")
             assert element is not None
             element["available"] = False
@@ -243,3 +277,4 @@ def test_suite_accepts_a_skipped_refusal(monkeypatch: pytest.MonkeyPatch) -> Non
     finally:
         mock.stop()
     assert result.returncode == 0, result.stdout[-3000:]
+    assert "1 passed" in result.stdout, result.stdout[-3000:]

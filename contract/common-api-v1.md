@@ -354,6 +354,18 @@ controller's identity and version, its units and zones, and their
 constraints. It carries no readings and no issues; the stream's replay
 carries those (section 9).
 
+**The document is a static view (S31).** A change in a reading never
+changes its bytes. Only a change of configuration does: a person's
+setting, a survey, a unit's reported capability, a unit that appears, or
+the update state (7.2). So the document leaves out everything that follows
+the bus: on a unit `reach`, the seen times, `climate_action` and the status
+words (the stream's `unit` message carries those); on a zone `shown` and
+`members_differ` (the stream's `zone` message); and in the constraints the
+members that follow the current mode (7.5.1) or the age of a reading
+(7.5.4). The one exception is a zone's constraints: they are those of the
+unit the zone shows, and can change when that unit changes (7.4). Every
+change of the document changes `crev` (7.6).
+
 A client reads it after it attaches to the stream, and again whenever the
 stream shows a `crev` other than the document's (section 7.6).
 
@@ -381,6 +393,10 @@ stream shows a `crev` other than the document's (section 7.6).
 | `name` | string | req | the controller's name. **Settled here (S6):** never empty; a controller with no name set sends its default name |
 | `units` | array | req | one unit object per unit (7.3) |
 | `zones` | array | req | one zone object per zone (7.4) |
+
+`common.version` `0` means the controller serves a draft: some members of
+version 1 are not served yet. A client does not set up with it (section 3).
+serin-multi sends `0` until it serves every member of version 1.
 
 `common.crev` is **settled here (S7)**: the design put `crev` only on the
 stream, which leaves a client unable to tell whether the document it read is
@@ -423,9 +439,12 @@ string when the state is `available` and `null` otherwise.
   A client names the device without it.
 - An outdoor unit's `constraints`, when present, is `[]`; a client treats an
   absent one as `[]`.
-- The document carries only the members above. A controller MAY add the
-  other members of its unit object; a client ignores them, and `reach`,
-  `operating_status` and `climate_action` are read from the stream only.
+- The document carries only static members (S31). A controller MAY add
+  other static members of its own; a client ignores them. serin-multi also
+  sends `icon`, `color`, an outdoor unit's `supply`, `circuit_id`,
+  `group_id` and `group_number`. `reach`, the seen times,
+  `operating_status`, `climate_action` and the fault are never in the
+  document; a client reads them from the stream only.
 
 ### 7.4 Zone objects
 
@@ -438,10 +457,21 @@ string when the state is `available` and `null` otherwise.
 | `members` | array | req | `[{"unit": <addr>, "equipment_id": <id>}, ...]`, ascending by address, 1 to 16 entries, indoor units only |
 | `constraints` | array | req | one constraint per command kind (7.5): what a zone command may carry |
 
-A zone's constraints say what a zone command may carry. A control is
-available on a zone when any member supports it. A unit's own constraints
-say what that unit can take; a client reads them to describe the unit, and
-commands go to the zone.
+A zone's constraints say what a zone command may carry. A unit's own
+constraints say what that unit can take; a client reads them to describe
+the unit, and commands go to the zone.
+
+**Settled here (S32).** A zone's constraints are those of the unit the
+zone shows (the stream's `zone.shown`, 9.6): the lead, or another member
+while the lead is unreachable. In a zone whose members offer different
+things, they change when the shown unit changes. The document changes
+then, and `crev` with it; this is the one place where a reading (a unit's
+reach) changes the document. A client reads the document again on the new
+`crev`, as it does for any other change.
+
+serin-multi also sends `group_number` and `limits` on a zone object; a
+client ignores them. `shown` and `members_differ` follow the bus and are
+on the stream only (S31).
 
 ### 7.5 Constraints
 
@@ -462,7 +492,7 @@ may list kinds outside the Common API.
 |---|---|---|
 | `power` | `on`, `off` | |
 | `mode` | a subset of `cool`, `heat`, `dry`, `fan`, `auto`, in that order | the modes the unit or zone can be set to |
-| `setpoint` | `null` | `unit`, `step`, `range`, `ranges`: 7.5.1 |
+| `setpoint` | `null` | `unit`, `step`, `ranges`: 7.5.1 |
 | `setpoint_band` | `null` | the two setpoints in `auto`, written together; present only where offered: 7.5.2 |
 | `fan` | a subset of `quiet`, `low`, `mid_low`, `mid_high`, `high`, `auto`, in that order | 7.5.3 |
 | `vane` | a subset of `auto`, `pos1`, `pos2`, `pos3`, `pos4`, `pos5`, `swing`, in that order | `pos1` is the highest position. 7.5.3 |
@@ -485,7 +515,7 @@ shows no text from `basis`.
 
 ```json
 {"kind": "setpoint", "available": true, "basis": "unit-reported-range", "enum": null,
- "unit": "C", "step": 0.5, "range": {"min": 19.0, "max": 30.0, "step": 0.5},
+ "unit": "C", "step": 0.5,
  "ranges": {"cool": {"min": 19.0, "max": 30.0},
             "dry":  {"min": 19.0, "max": 30.0},
             "heat": {"min": 17.0, "max": 28.0},
@@ -497,30 +527,28 @@ shows no text from `basis`.
 | `unit` | string | req | `"C"` |
 | `step` | number | req | the setpoint grid: `0.5` or `1.0` |
 | `ranges` | object | req | one key per mode that takes a setpoint, each `{"min","max"}` in °C or `null` when not known |
-| `range` | object or null | opt | serin-multi's existing member: `{"min","max","step"}` for the mode the unit runs now, or `null` |
 
 **Settled here (S10).**
 
-- `step` sits at the top of the element. serin-multi's `range.step` stays
-  where it is, and the two are equal whenever `range` is not `null`. The
-  top-level `step` is sent even when `range` is `null`, so a client always
-  knows the grid.
-- `ranges` has a key for each mode in the `mode` constraint's `enum` in
-  which the controller accepts a setpoint, from `cool`, `heat`, `dry` and
-  `auto`. `fan` has no key.
+- `step` sits at the top of the element, so a client always knows the
+  grid.
+- `ranges` follows the subject's own mode list: it has a key for each mode
+  in the `mode` constraint's `enum` in which the controller accepts a
+  setpoint, from `cool`, `heat`, `dry` and `auto`. So `dry` has a key where
+  the unit offers it. `fan` has no key.
+- The element carries no member that follows the current mode (S31).
+  serin-multi's own routes (`/api/v1/units`, `/api/v1/zones`) add `range`
+  and `reported_range` for the mode the unit runs now; the static read
+  leaves them out, and a client never reads them.
+- `available` is `true` while the range of any mode is known (a key of
+  `ranges` is not `null`). A client takes its limits for each mode from
+  `ranges` and treats a `null` there as unknown: it offers no setpoint in
+  that mode.
 - **Owner ruling (R6).** A client never sends a setpoint while the mode is
   `fan`, nor in a mode whose range is `null`. A controller's answer to one
   is not specified: serin-multi admits it today. (The mock in this
   repository refuses it as `not_sent` with `bad_arg`; that is the mock's
   choice, not a rule.)
-- A client reads limits only from `ranges`, for the mode it is about to
-  use, and never from `range`, which follows the mode at the moment the
-  document was made.
-- `available` keeps serin-multi's meaning: the range of the mode the unit
-  runs now is known (`range` is not `null`). It follows the mode, so it
-  changes without a new `crev` (S12). A client takes its limits for each
-  mode from `ranges` and treats a `null` there as unknown: it offers no
-  setpoint in that mode.
 - A setpoint value is on the grid: a multiple of `step`.
 
 #### 7.5.2 `setpoint_band`
@@ -579,20 +607,25 @@ translation and treats a word outside the table as unknown (section 2).
 #### 7.5.4 `filter_reset`
 
 **Owner ruling (R3).** On a unit object only, where the unit has a filter
-sign; never on a zone. `available` is `true` while the unit reports a
-current, valid filter sign, lit or clear (serin-multi's gate). The command
-goes to the unit route (10.8).
+sign; never on a zone. The command goes to the unit route (10.8).
 
-"Current" is the reading's `freshness` (9.7). serin-multi also treats a
-reading restored from storage after a restart as not current; a client
-sees that only as `freshness` and need not know why.
+**Settled here (S12).** In this document `available` is `true` while the
+unit reports a filter sign at all, of any age. It does not follow the
+age of the reading, so it never changes the document's bytes from one
+minute to the next (S31). A unit's first report of a filter sign is a
+reported capability: it changes the document and `crev`. The route is
+stricter: it accepts the reset only
+while the unit's filter sign reading is current, lit or clear
+(serin-multi's gate, 10.8).
 
-**Settled here (S12, second part):** `available` of `filter_reset` follows
-a reading, so its changes need not move `crev`. A client offers the reset
-while the element is listed and the unit's `filter_sign` reading has
-`freshness` `current` and `validity` `valid`, whatever its value, and does
-not wait for a new `crev`. It may show the reset as most useful while the
-sign is `on`.
+So a client offers the reset from the `filter_sign` reading (9.7): while
+the element is listed and `available`, and the reading has `freshness`
+`current` and `validity` `valid`, whatever its value. It may show the
+reset as most useful while the sign is `on`.
+
+"Current" is the reading's `freshness`. serin-multi also treats a reading
+restored from storage after a restart as not current; a client sees that
+only as `freshness` and need not know why.
 
 ### 7.6 `crev`: knowing when to read again
 
@@ -600,12 +633,9 @@ sign is `on`.
 `common.crev`, on every `boundary`, and on every `zone` and `unit` stream
 message (section 9).
 
-- It changes whenever a member of this document changes, with one
-  exception: **settled here (S12)**, it need not change when only members
-  that follow the current mode change (`range`, `reported_range`, and the
-  setpoint element's `available` and `basis`), or only `filter_reset`'s
-  `available` (7.5.4). Otherwise every mode change would make every client
-  read this document again.
+- It changes whenever the document changes, and only then. Since the
+  document is a static view (S31), a reading changes `crev` only through a
+  zone's shown unit (S32).
 - A client compares values for equality only. It may go up or down, and it
   may start again at any value after a restart.
 - When a client sees a `crev` on the stream that differs from the
@@ -1220,7 +1250,9 @@ Each was open in the design or disagreed with a controller's present
 documents. On 2026-12-19 the owner accepted S7, S8, S18, S22, S23 and S28
 into the design; the others stand as written here unless an owner ruling
 (Appendix C) changed them. S11 and S12 were rewritten after rulings R2 and
-R3; S29 and S30 were added then.
+R3; S29 and S30 were added then. S10 and S12 were rewritten, and S31 and
+S32 added, when the design made the static read a static view
+(2026-12-19).
 
 | # | Section | Point |
 |---|---|---|
@@ -1231,11 +1263,11 @@ R3; S29 and S30 were added then.
 | S5 | 5.4 | `DELETE /api/v1/token`: no body, `204`; `401` without a credential or with an unknown token; a session alone is `403 token-required`; the stream closes `4002`; absent in mode `none` |
 | S6 | 7.1 | `name` is never empty |
 | S7 | 7.1 | `common.crev` in the static document. In the design since 2026-12-19 |
-| S8 | 7.3 | `cls` stays `"I"`/`"O"`/`""`; class `""` makes no entity; `model` optional, sent only when known; outdoor `constraints` is `[]` or absent; live members come only from the stream. In the design since 2026-12-19 |
+| S8 | 7.3 | `cls` stays `"I"`/`"O"`/`""`; class `""` makes no entity; `model` optional, sent only when known; outdoor `constraints` is `[]` or absent; only static members, live members come only from the stream. In the design since 2026-12-19 |
 | S9 | 7.5 | the six kinds always listed; `setpoint_band` only where offered; `filter_reset` only on a unit with a filter sign; `basis` is not branched on; `owner-configured` for a list a person set |
-| S10 | 7.5.1 | top-level `step` beside `range.step`; `ranges` keys are the modes that take a setpoint, never `fan`; a client never reads `range`; `available` keeps serin-multi's meaning, the current mode's range is known; a `null` in `ranges` is unknown |
+| S10 | 7.5.1 | top-level `step`; `ranges` keys follow the subject's own mode list, never `fan`; no `range` or `reported_range` in this document; `available` is true while any mode's range is known; a `null` in `ranges` is unknown. In the design since 2026-12-19 |
 | S11 | 7.5.2 | `setpoint_band`'s element carries `step`, `heat` and `cool` ranges; `heat` equal to `cool` is accepted; sent in `auto` (replaces the earlier S11 on two kinds) |
-| S12 | 7.6, 7.5.4 | `crev` need not move for members that follow the current mode, nor for `filter_reset`'s `available`; a client offers the reset from the `filter_sign` reading |
+| S12 | 7.5.4 | `filter_reset`'s `available` is true while the unit reports a filter sign at all, of any age; the route accepts while the reading is current; a client offers the reset from the `filter_sign` reading. In the design since 2026-12-19 |
 | S13 | 8 | on/off readings compared without case; unknown words are unknown; `fault` `""` means none |
 | S14 | 9.1 | a controller without resume closes `1008` on a query |
 | S15 | 9.1 | a client sends nothing; a controller may accept serin-multi's subscriptions |
@@ -1254,6 +1286,8 @@ R3; S29 and S30 were added then.
 | S28 | 11.1 | a unit issue's subject is its `equipment_id`. In the design since 2026-12-19 |
 | S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as posted |
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
+| S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
+| S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
 
 ## Appendix B: problem types
 

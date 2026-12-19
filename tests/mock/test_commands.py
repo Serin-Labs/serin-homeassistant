@@ -291,7 +291,7 @@ async def test_filter_reset_is_a_unit_command(hub: RunningMock, hub_token: str) 
         z4 = next(z for z in common["zones"] if z["id"] == "z4")
         assert "filter_reset" not in {c["kind"] for c in z4["constraints"]}
         units = {u["addr"]: u for u in common["units"]}
-        for addr in (1, 4):  # a clear sign and a lit one: both current, both available
+        for addr in (1, 4):  # a clear sign and a lit one: both reported, both available
             element = next(c for c in units[addr]["constraints"] if c["kind"] == "filter_reset")
             assert element["available"] is True
 
@@ -328,7 +328,12 @@ async def test_filter_reset_is_a_unit_command(hub: RunningMock, hub_token: str) 
 
 async def test_unit_route_gate_and_refusals(hub: RunningMock, hub_token: str) -> None:
     async with Session(hub, hub_token) as s:
-        # Unit 5 is unreachable with old readings: no current sign, the gate refuses.
+        # Unit 5 is unreachable with old readings: the static read offers the
+        # reset (it reports a sign, S12), but no current sign, so the gate refuses.
+        _, common, _ = await s.http.call("GET", "/api/v1/common")
+        unit5 = next(u for u in common["units"] if u["addr"] == 5)
+        element = next(c for c in unit5["constraints"] if c["kind"] == "filter_reset")
+        assert element["available"] is True
         _, _, stale = await unit_command(s, 5, "filter_reset", "confirmed")
         assert (await s.outcome(stale))["ns_reason"] == "unsupported"
         # Not refused on reachability: a current sign on an unreachable unit is sent,

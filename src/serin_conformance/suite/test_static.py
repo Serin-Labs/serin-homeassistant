@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from serin_conformance.checks import COMMON_VERSION, check_common, report
+from serin_conformance.checks import COMMON_VERSION, check_common, draft_finding, report
 from serin_conformance.client import Target
 
 
@@ -19,7 +19,9 @@ def test_version_and_mode(
 ) -> None:
     """Section 3: the version is at least 1 and the TXT record says the same."""
     version = (common.get("common") or {}).get("version") if isinstance(common, dict) else None
-    if not isinstance(version, int) or version < COMMON_VERSION:
+    if isinstance(version, int) and version < COMMON_VERSION:
+        findings.append(draft_finding(version))  # 7.1: a draft, said once and plainly
+    elif not isinstance(version, int):
         findings.append(f"common.version is {version!r}; this suite checks version 1")
     if target.txt is not None and isinstance(common, dict):
         device = common.get("device") or {}

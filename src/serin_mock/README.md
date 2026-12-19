@@ -37,6 +37,10 @@ background thread for synchronous callers.
   (the flow's leftover token, owner ruling R4), `DELETE /api/v1/token` for a
   token (`403 token-required` for a session), `401` with
   `WWW-Authenticate: Bearer`, stream close `4002` and `4003`.
+- The static read as a static view (contract S31): a reading never changes
+  the bytes of `GET /api/v1/common`; a constraint change, an update offer,
+  a unit's first filter sign, or a zone that shows another unit (S32) does,
+  and moves `crev`.
 - The stream: replay in contract order, then changes, then a heartbeat every
   `heartbeat_s`; `n` from 1 with no gap; closes `1008`, `1013`, `4002`,
   `4003`.
@@ -49,8 +53,8 @@ background thread for synchronous callers.
 - The filter reset on `POST /api/v1/units/{addr}/commands` as serin-multi
   built it: `202` `{"request_id","pending":true}`, the read-back
   `GET /api/v1/commands/{id}?unit=&kind=&value=`, serin-multi's unit
-  `command` message, the gate (a current filter sign, lit or clear; no
-  `404`), no refusal on reachability (an unreachable unit ends
+  `command` message, the gate (a current filter sign, lit or clear, while
+  the static read offers the reset for a sign of any age; no `404`), no refusal on reachability (an unreachable unit ends
   `unconfirmed`), and one running command shared with the zone route.
 - Choices the contract leaves open (the mock's, not rules): a setpoint in
   `fan` mode, or in a mode with no range, is refused `bad_arg`;
