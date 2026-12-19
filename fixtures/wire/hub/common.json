@@ -5,7 +5,7 @@
   },
   "device": {
     "device_id": "02c0ffee0001",
-    "model": "Serin Multi",
+    "model": "Serin Multi Zone Controller",
     "fw_version": "1.4.0",
     "update": {
       "state": "available",

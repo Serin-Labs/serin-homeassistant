@@ -378,7 +378,7 @@ stream shows a `crev` other than the document's (section 7.6).
   "common": {"version": 1, "crev": 7},
   "device": {
     "device_id": "02c0ffee0001",
-    "model": "Serin Multi",
+    "model": "Serin Multi Zone Controller",
     "fw_version": "1.4.0",
     "update": {"state": "available", "available_version": "1.5.0"}
   },
