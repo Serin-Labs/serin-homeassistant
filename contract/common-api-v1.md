@@ -335,6 +335,7 @@ API uses only these.
 | `POST` | `/api/v1/zones/{zone_id}/commands` | `control` | 10 |
 | `GET` | `/api/v1/zones/{zone_id}/commands/{request_id}` | `read` | 10.7 |
 | `POST` | `/api/v1/units/{addr}/commands` | `control` | 10.8 |
+| `GET` | `/api/v1/commands/{request_id}?unit=&kind=&value=` | `read` | 10.8 |
 | `POST` | `/api/v1/conditions/{def}/{subject}/clear` | `respond` | 11.3 |
 | `POST` | `/api/v1/auth/login` | none | 5.2 |
 | `POST` | `/api/v1/tokens` | session | 5.2 |
@@ -578,15 +579,20 @@ translation and treats a word outside the table as unknown (section 2).
 #### 7.5.4 `filter_reset`
 
 **Owner ruling (R3).** On a unit object only, where the unit has a filter
-sign; never on a zone. `available` is `true` only while the unit's
-`filter_sign` reading is current, valid and `on`. The command goes to the
-unit route (10.8).
+sign; never on a zone. `available` is `true` while the unit reports a
+current, valid filter sign, lit or clear (serin-multi's gate). The command
+goes to the unit route (10.8).
+
+"Current" is the reading's `freshness` (9.7). serin-multi also treats a
+reading restored from storage after a restart as not current; a client
+sees that only as `freshness` and need not know why.
 
 **Settled here (S12, second part):** `available` of `filter_reset` follows
 a reading, so its changes need not move `crev`. A client offers the reset
-while the element is listed and the unit's `filter_sign` reading is `on`
-with `freshness` `current` and `validity` `valid`, and does not wait for a
-new `crev`.
+while the element is listed and the unit's `filter_sign` reading has
+`freshness` `current` and `validity` `valid`, whatever its value, and does
+not wait for a new `crev`. It may show the reset as most useful while the
+sign is `on`.
 
 ### 7.6 `crev`: knowing when to read again
 
@@ -886,15 +892,19 @@ kinds have the same members.
 | Member | Type | | Meaning |
 |---|---|---|---|
 | `request_id` | string | req | the command's request id |
-| `zone_id` | string or null | req | the zone; `null` for a unit command |
+| `zone_id` | string or null | req on a zone command, absent on a unit command | the zone; `null` when the zone is gone |
+| `unit` | integer | req on a unit command, opt otherwise | the unit's address |
 | `kind` | string | req | the command kind, as posted |
 | `value` | string or object | req | the value, as posted: for `setpoint_band` the object `{"heat","cool"}` of two strings |
 | `outcome` | string | req | `confirmed`, `unconfirmed` or `not_sent` |
 | `ns_reason` | string | req | why nothing was sent; `none` otherwise (10.5) |
-| `confirmed` | integer | req | members confirmed |
-| `targeted` | integer | req | members that should have been written |
-| `unit` | integer | req for a unit command, opt otherwise | the unit's address |
+| `confirmed` | integer | req on a zone command | members confirmed |
+| `targeted` | integer | req on a zone command | members that should have been written |
 | `rounds`, `replayed`, `ms`, `ctr` | integer, boolean | opt | serin-multi's members |
+
+A unit command's message is serin-multi's existing unit `command` message:
+it has no `zone_id`, `confirmed` or `targeted`. A client keys on
+`request_id` and need not tell the two apart.
 
 `command` is a command that put at least one frame on the bus. `refused`
 is a command that put none (`not_sent` with no frame). **Settled here
@@ -1066,39 +1076,56 @@ running.
 ### 10.8 The filter reset: a unit command
 
 **Owner ruling (R3).** The filter reset says that one unit's filter was
-cleaned, so it is a command to one unit and never a zone command.
+cleaned, so it is a command to one unit and never a zone command. This
+section follows the route as serin-multi built it.
 
-`POST /api/v1/units/{addr}/commands`, scope `control`, with exactly:
+`POST /api/v1/units/{addr}/commands`, scope `control`, with exactly these
+three string members:
 
 ```json
 {"request_id": "5c1d2e3f4a5b6c7d-0000002a-0a1b2c3d4e5f6071", "kind": "filter_reset", "value": "confirmed"}
 ```
 
-- It is the only kind this route takes. The request id and its rules are
-  those of 10.2; one id space serves both routes.
-- It answers `202` `{"request_id","zone_id":null,"unit":<addr>,"pending":true}`,
-  and the outcome arrives as a zone command's does (9.9), with `zone_id`
-  `null` and `unit` the address.
-- The answers of 10.4 apply, with `404` type `no-such-unit` for an address
-  that is not an indoor unit in place of `no-such-zone`. `command-busy` is
-  shared with the zone route: one command at a time on the controller.
+| Status | Body | Meaning |
+|---|---|---|
+| `202` | `{"request_id","pending":true}` | admitted; the outcome follows on the stream |
+| `200` | the outcome document, below | the outcome is already known: a repeat of a finished request, or a kind the route refuses at once |
+| `400` | Problem | the body is not exactly the three string members, or the request id is malformed |
+| `409` | `command-busy` | a unit, zone or selection command is queued or running; this one was not admitted |
+| `409` | `stale-request-id`, `device-restarting` | as in 10.4 |
+| `422` | `request-id-reused` | as in 10.4 |
 
-**Settled here (S30).**
+The outcome document is `{"request_id","outcome","ns_reason"}`, with
+serin-multi's optional `rounds`, `replayed` and `ms`. It has no `zone_id`,
+`kind`, `value`, `confirmed` or `targeted`.
 
-- Another kind is admitted and answered at once with `200`, `not_sent` and
-  `unsupported`, and reaches the stream as `refused` (S23), as on the zone
-  route. A value other than `confirmed` ends `not_sent` with `bad_arg`.
-- An unreachable unit ends `not_sent` with `unreachable`. While the
-  element's `available` is `false` (the sign is not lit, or its reading is
-  not current and valid), the command ends `not_sent` with `unsupported`,
-  as serin-multi's command route does today.
-- `confirmed` means the unit acknowledged and a fresh read of `filter_sign`
-  read `off`; the `obs` message for `filter_sign` follows. Anything less is
-  `unconfirmed`. The reset is never retried by the controller.
-- Reading a unit command's outcome back is open (Appendix D, O4): the
-  route follows what serin-multi builds. Until then a client that lost the
-  stream while one ran reads `filter_sign` from the next replay.
-- `targeted` is `1`, `confirmed` is `0` or `1`.
+- `filter_reset` is the route's only kind. Any other kind is answered at
+  once with a stored `not_sent`/`unsupported`; nothing is sent.
+- **The gate.** The reset is sent while the unit reports a current, valid
+  filter sign, lit or clear; otherwise it ends `not_sent`/`unsupported`.
+  There is no `404` for an address the controller does not know: the gate
+  answers for it.
+- The route does not refuse on reachability. The reset goes out once,
+  never retried, and is `confirmed` only when the unit's own re-read shows
+  the sign clear; the `obs` message for `filter_sign` follows. An
+  unreachable unit ends `unconfirmed`, or `not_sent` with the reason the
+  write failed for.
+- A client sends only `confirmed`. Another value ends `not_sent`
+  (serin-multi: the write cannot be built).
+- The request id and its rules are those of 10.2. One id space serves both
+  command routes, and one command runs at a time on the controller.
+- The outcome reaches the stream as a `command` message for the unit (9.9).
+
+**Reading it back.** `GET /api/v1/commands/{request_id}?unit=<addr>&kind=filter_reset&value=confirmed`,
+scope `read`: `202` `{"request_id","pending":true}` while it is queued or
+running, then `200` with the outcome document. `400` when a query member is
+missing or out of bounds; `404` `no-such-request` for an id never admitted;
+`409` `stale-request-id` for a retired generation; `422`
+`request-id-reused` when the query names another unit, kind or value than
+the id was admitted with.
+
+**Settled here (S30).** A client of this API uses the read-back only when
+it lost the stream while a reset ran, as for zone commands (10.7).
 
 ## 11. Issues
 
@@ -1213,7 +1240,7 @@ R3; S29 and S30 were added then.
 | S27 | 10.6 | the raise rule for `ns_reason` words the design did not map |
 | S28 | 11.1 | a unit issue's subject is its `equipment_id`. In the design since 2026-12-19 |
 | S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as posted |
-| S30 | 10.8 | the unit route: other kinds `200 unsupported`; unreachable; not available is `unsupported`; `confirmed` needs a fresh `off`; `targeted` `1`. The read-back is open (O4) |
+| S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 
 ## Appendix B: problem types
 
@@ -1239,13 +1266,12 @@ matches on the slug alone.
 | `token-store-full` | 507 | `POST /api/v1/tokens` |
 | `no-such-token` | 404 | `DELETE /api/v1/tokens/{name}` |
 | `token-required` | 403 | `DELETE /api/v1/token` with a session and no token |
-| `no-such-unit` | 404 | `POST /api/v1/units/{addr}/commands` |
 | `no-such-zone` | 404 | the zone command routes |
-| `command-busy` | 409 | `POST` command, either route |
+| `command-busy` | 409 | `POST` command, either route, while any command is queued or running |
 | `stale-request-id` | 409 | the command routes |
 | `device-restarting` | 409 | `POST` command; member `request_id` |
-| `request-id-reused` | 422 | `POST` command |
-| `no-such-request` | 404 | `GET` command |
+| `request-id-reused` | 422 | `POST` command, either route; the unit read-back when its query differs |
+| `no-such-request` | 404 | `GET` command, either read-back |
 | `no-such-condition` | 404 | clear |
 | `verb-not-legal`, `wrong-state` | 409 | clear |
 
@@ -1275,6 +1301,8 @@ the mock controller.
 | O1 | 9.2 | A third stream place for tokens. With two, a half-open TCP connection keeps a place for up to about 30 s, and a quick reconnect beside a second client can meet `1013` |
 | O2 | 9.1 | Resume. Every attach replays every reading (about 84 per unit on serin-multi); a client of version 1 always attaches fresh (S14) |
 | O3 | 7.5.2 | A gap between the two setpoints. No minimum gap is defined; a unit that enforces a deadband may leave a band the API accepted `unconfirmed`, or adjust it. A later `min_gap` member on the element would let a client stay inside it |
-| O4 | 10.8 | Reading a unit command's outcome back. The contract follows the route serin-multi builds from what it already has |
-| O5 | 7.5.4, 10.8 | serin-multi's filter reset also needs its `filter_sign` reading "not restored", which has no Common API word; this text leaves it out. Which of `unreachable` and `unsupported` wins on an unreachable unit with a lit sign is this text's choice (`unreachable`) |
 | O6 | 7.5.3 | The CN105 words in the mapping table come from the design and were not checked against a CN105 firmware's source |
+
+O4 (reading a unit command back) and O5 (the filter reset's gate and its
+reachability rule) were closed by the unit route as serin-multi built it
+(10.8).

@@ -117,6 +117,7 @@ class MockServer:
         r.add_post("/api/v1/zones/{zone_id}/commands", self.post_command)
         r.add_get("/api/v1/zones/{zone_id}/commands/{request_id}", self.get_command)
         r.add_post("/api/v1/units/{addr}/commands", self.post_unit_command)
+        r.add_get("/api/v1/commands/{request_id}", self.get_unit_command)
         r.add_post("/api/v1/conditions/{def}/{subject}/clear", self.clear_issue)
         if self.mode == "token":
             r.add_post("/api/v1/auth/login", self.login)
@@ -311,17 +312,18 @@ class MockServer:
         try:
             addr = int(request.match_info["addr"])
         except ValueError:
-            return problem(400, None, "Malformed unit address")
-        unit = c.units.get(addr)
-        if unit is None or unit.cls != "I":
-            return problem(404, "no-such-unit", "No such indoor unit", unit=addr)
+            addr = -1
+        if not 0 <= addr <= 255:
+            return problem(400, None, "Malformed unit command path")
+        if not isinstance(value, str):
+            return problem(400, "malformed-body", "Malformed unit command body")
+        # No 404 for an unknown unit: the gate answers for it (10.8).
         answer = self.admission(rid, None, addr, kind, value)
         if answer is not None:
             return answer
         record = c.admit(None, rid, kind, value, unit=addr)
         if kind not in UNIT_KINDS:
-            record.targeted = 1
-            c.refuse_at_once(record, "unsupported")  # S30
+            c.refuse_at_once(record, "unsupported")  # a stored not_sent, answered at once
             return ok(record.result())
         self.spawn(c.run_command(record))
         return ok(record.pending_doc(), status=202)
@@ -340,6 +342,36 @@ class MockServer:
             if match.group(1) != c.boot_nonce or int(match.group(2), 16) != c.generation:
                 return problem(409, "stale-request-id", "Request id is no longer admissible")
             return problem(404, "no-such-request", "No such request")
+        if record.pending:
+            return ok(record.pending_doc(), status=202)
+        return ok(record.result(replayed=True))
+
+    async def get_unit_command(self, request: web.Request) -> web.Response:
+        """10.8: the unit route's read-back, keyed by the query's unit, kind, value."""
+        who = self.require(request, "read")
+        if isinstance(who, web.Response):
+            return who
+        c = self.controller
+        rid = request.match_info["request_id"]
+        query = request.query
+        if not all(query.get(k) for k in ("unit", "kind", "value")):
+            return problem(400, None, "Missing required query parameter")
+        try:
+            addr = int(query["unit"])
+        except ValueError:
+            addr = -1
+        if not 0 <= addr <= 255:
+            return problem(400, None, "unit out of range")
+        match = REQUEST_ID.match(rid)
+        if not match:
+            return problem(400, None, "Malformed request id")
+        record = c.records.get(rid)
+        if record is None:
+            if match.group(1) != c.boot_nonce or int(match.group(2), 16) != c.generation:
+                return problem(409, "stale-request-id", "Request id is no longer admissible")
+            return problem(404, "no-such-request", "No such request")
+        if not record.same_request(None, addr, query["kind"], query["value"]):
+            return problem(422, "request-id-reused", "Request id used for another command")
         if record.pending:
             return ok(record.pending_doc(), status=202)
         return ok(record.result(replayed=True))

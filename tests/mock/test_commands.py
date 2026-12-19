@@ -277,57 +277,87 @@ async def unit_command(s: Session, addr: int, kind: str, value: str) -> tuple[in
     return status, body, request_id
 
 
+async def read_back(s: Session, request_id: str, query: str) -> tuple[int, Any]:
+    status, body, _ = await s.http.call("GET", f"/api/v1/commands/{request_id}?{query}")
+    return status, body
+
+
 async def test_filter_reset_is_a_unit_command(hub: RunningMock, hub_token: str) -> None:
-    """Owner ruling R3: the unit route, never a zone kind."""
+    """Owner ruling R3, and the route as serin-multi built it (10.8)."""
+    s_hub = hub
+    s_hub.controller.command_delay_s = 0.3
     async with Session(hub, hub_token) as s:
         _, common, _ = await s.http.call("GET", "/api/v1/common")
         z4 = next(z for z in common["zones"] if z["id"] == "z4")
         assert "filter_reset" not in {c["kind"] for c in z4["constraints"]}
-        u4 = next(u for u in common["units"] if u["addr"] == 4)
-        element = next(c for c in u4["constraints"] if c["kind"] == "filter_reset")
-        assert element["available"] is True  # unit 4's sign is lit
-        u1 = next(u for u in common["units"] if u["addr"] == 1)
-        assert (
-            next(c for c in u1["constraints"] if c["kind"] == "filter_reset")["available"] is False
-        )
+        units = {u["addr"]: u for u in common["units"]}
+        for addr in (1, 4):  # a clear sign and a lit one: both current, both available
+            element = next(c for c in units[addr]["constraints"] if c["kind"] == "filter_reset")
+            assert element["available"] is True
 
         status, body, _ = await s.send("z4", "filter_reset", "confirmed")
         assert (status, body["ns_reason"]) == (200, "unsupported")  # not a zone kind
 
         status, body, request_id = await unit_command(s, 4, "filter_reset", "confirmed")
-        assert status == 202
-        assert body == {"request_id": request_id, "zone_id": None, "unit": 4, "pending": True}
+        assert (status, body) == (202, {"request_id": request_id, "pending": True})
+        query = "unit=4&kind=filter_reset&value=confirmed"
+        status, body = await read_back(s, request_id, query)
+        assert (status, body) == (202, {"request_id": request_id, "pending": True})
         outcome = await s.outcome(request_id)
-        assert (outcome["t"], outcome["outcome"], outcome["zone_id"], outcome["unit"]) == (
-            "command", "confirmed", None, 4,
+        assert (outcome["t"], outcome["outcome"], outcome["unit"], outcome["kind"]) == (
+            "command", "confirmed", 4, "filter_reset",
         )  # fmt: skip
-        assert (outcome["targeted"], outcome["confirmed"]) == (1, 1)
+        assert not {"zone_id", "confirmed", "targeted"} & set(outcome)  # 9.9
         sign = await s.stream.until(is_t("obs", unit=4, key="filter_sign"))
         assert sign["value"].lower() == "off"
+        status, body = await read_back(s, request_id, query)
+        assert status == 200
+        assert (body["outcome"], body["ns_reason"], body["replayed"]) == ("confirmed", "none", True)
+        assert not {"zone_id", "kind", "value", "confirmed", "targeted"} & set(body)
+        status, body = await read_back(s, request_id, "unit=5&kind=filter_reset&value=confirmed")
+        assert (status, body["type"].rsplit(":", 1)[1]) == (422, "request-id-reused")
+        status, _ = await read_back(s, request_id, "unit=4&kind=filter_reset")
+        assert status == 400
         _, after, _ = await s.http.call("GET", "/api/v1/common")
         assert after["common"]["crev"] == common["common"]["crev"]  # S12
 
-        # The sign is out now: the same reset is unsupported (S30).
+        # The sign is clear now and still current: the gate lets a reset through.
         _, _, again = await unit_command(s, 4, "filter_reset", "confirmed")
-        outcome = await s.outcome(again)
-        assert (outcome["t"], outcome["ns_reason"]) == ("refused", "unsupported")
+        assert (await s.outcome(again))["outcome"] == "confirmed"
 
 
-async def test_unit_route_refusals(hub: RunningMock, hub_token: str) -> None:
+async def test_unit_route_gate_and_refusals(hub: RunningMock, hub_token: str) -> None:
     async with Session(hub, hub_token) as s:
-        await s.http.hook("obs", {"unit": 5, "key": "filter_sign", "value": "on"})
-        _, _, request_id = await unit_command(s, 5, "filter_reset", "confirmed")
-        assert (await s.outcome(request_id))["ns_reason"] in ("unreachable", "unsupported")
-        await s.http.hook("obs", {"unit": 1, "key": "filter_sign", "value": "on"})
-        _, _, bad = await unit_command(s, 1, "filter_reset", "yes")
-        assert (await s.outcome(bad))["ns_reason"] == "bad_arg"
+        # Unit 5 is unreachable with old readings: no current sign, the gate refuses.
+        _, _, stale = await unit_command(s, 5, "filter_reset", "confirmed")
+        assert (await s.outcome(stale))["ns_reason"] == "unsupported"
+        # Not refused on reachability: a current sign on an unreachable unit is sent,
+        # and no re-read confirms it.
+        await s.http.hook("reach", {"unit": 1, "reach": "unreachable"})
+        _, _, unreachable = await unit_command(s, 1, "filter_reset", "confirmed")
+        assert (await s.outcome(unreachable))["outcome"] == "unconfirmed"
+        await s.http.hook("reach", {"unit": 1, "reach": "reachable"})
+        _, _, bad = await unit_command(s, 2, "filter_reset", "yes")
+        assert (await s.outcome(bad))["outcome"] == "not_sent"
         status, body, other = await unit_command(s, 1, "power", "on")
-        assert (status, body["ns_reason"], body["unit"]) == (200, "unsupported", 1)
-        assert (await s.outcome(other))["t"] == "refused"  # S23, S30
-        for addr in (51, 99):  # an outdoor unit, no unit
-            status, body, _ = await unit_command(s, addr, "filter_reset", "confirmed")
-            assert status == 404
-            assert body["type"].endswith(":no-such-unit")
+        assert (status, body["outcome"], body["ns_reason"]) == (200, "not_sent", "unsupported")
+        assert (await s.outcome(other))["outcome"] == "not_sent"  # S23
+        for addr in (51, 99):  # an outdoor unit, no unit: no 404, the gate answers
+            status, _, request_id = await unit_command(s, addr, "filter_reset", "confirmed")
+            assert status == 202
+            assert (await s.outcome(request_id))["ns_reason"] == "unsupported"
+        status, _, _ = await unit_command(s, 300, "filter_reset", "confirmed")
+        assert status == 400
+
+
+async def test_unit_and_zone_commands_share_one_slot(hub: RunningMock, hub_token: str) -> None:
+    hub.controller.command_delay_s = 0.5
+    async with Session(hub, hub_token) as s:
+        status, _, first = await unit_command(s, 4, "filter_reset", "confirmed")
+        assert status == 202
+        status, body, _ = await s.send("z8", "power", "on")
+        assert (status, body["type"].rsplit(":", 1)[1]) == (409, "command-busy")
+        await s.outcome(first)
 
 
 async def test_clearing_a_fault(hub: RunningMock, hub_token: str) -> None:

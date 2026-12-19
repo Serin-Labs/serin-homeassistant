@@ -46,9 +46,12 @@ background thread for synchronous callers.
   is refused `unreachable`; values off the grid or out of range are refused
   `bad_arg`; a mode sent to an off zone powers it on first; `setpoint_band`
   takes `{"heat", "cool"}` as decimal text and writes both readings.
-- The filter reset on `POST /api/v1/units/{addr}/commands`, the only kind
-  that route takes; `filter_reset`'s `available` follows the unit's
-  `filter_sign` reading and does not move `crev`.
+- The filter reset on `POST /api/v1/units/{addr}/commands` as serin-multi
+  built it: `202` `{"request_id","pending":true}`, the read-back
+  `GET /api/v1/commands/{id}?unit=&kind=&value=`, serin-multi's unit
+  `command` message, the gate (a current filter sign, lit or clear; no
+  `404`), no refusal on reachability (an unreachable unit ends
+  `unconfirmed`), and one running command shared with the zone route.
 - Choices the contract leaves open (the mock's, not rules): a setpoint in
   `fan` mode, or in a mode with no range, is refused `bad_arg`;
   `setpoint_band` is accepted in any mode; on/off readings keep the case of

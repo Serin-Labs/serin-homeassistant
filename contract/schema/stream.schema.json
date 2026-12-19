@@ -123,9 +123,8 @@
     },
     "outcome": {
       "type": "object",
-      "required": [
-        "request_id", "zone_id", "kind", "value", "outcome", "ns_reason", "confirmed", "targeted"
-      ],
+      "description": "A zone command's outcome carries zone_id, confirmed and targeted; a unit command's (10.8) carries unit and no zone_id.",
+      "required": ["request_id", "kind", "value", "outcome", "ns_reason"],
       "properties": {
         "request_id": {"type": "string", "minLength": 1},
         "zone_id": {"type": ["string", "null"]},
@@ -147,8 +146,9 @@
         "confirmed": {"type": "integer", "minimum": 0},
         "targeted": {"type": "integer", "minimum": 0}
       },
-      "if": {"properties": {"zone_id": {"type": "null"}}},
-      "then": {"required": ["unit"]}
+      "if": {"required": ["zone_id"]},
+      "then": {"required": ["confirmed", "targeted"]},
+      "else": {"required": ["unit"]}
     }
   }
 }

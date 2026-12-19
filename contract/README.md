@@ -5,7 +5,8 @@
 | [`common-api-v1.md`](common-api-v1.md) | The Common API, version 1: what every Serin firmware serves to integrations, and what a client may rely on. Normative |
 | [`schema/common.schema.json`](schema/common.schema.json) | `GET /api/v1/common` |
 | [`schema/stream.schema.json`](schema/stream.schema.json) | one stream message, every kind |
-| [`schema/command.schema.json`](schema/command.schema.json) | the answer to a command and its read-back |
+| [`schema/command.schema.json`](schema/command.schema.json) | the answer to a zone command and its read-back |
+| [`schema/unit-command.schema.json`](schema/unit-command.schema.json) | the answer to a unit command (the filter reset) and its read-back |
 | [`schema/problem.schema.json`](schema/problem.schema.json) | an error answer (`application/problem+json`) |
 | [`schema/txt.schema.json`](schema/txt.schema.json) | the mDNS TXT record, as key to text |
 

@@ -116,6 +116,16 @@ class CommandRecord:
     ms: int = 0
 
     def result(self, replayed: bool = False) -> JSON:
+        if self.unit is not None:
+            # 10.8: the unit route's outcome document, serin-multi's shape.
+            return {
+                "request_id": self.request_id,
+                "outcome": self.outcome,
+                "ns_reason": self.ns_reason,
+                "rounds": 1 if self.outcome != "not_sent" else 0,
+                "replayed": replayed,
+                "ms": self.ms,
+            }
         doc: JSON = {
             "request_id": self.request_id,
             "zone_id": self.zone_id,
@@ -129,15 +139,12 @@ class CommandRecord:
             "ms": self.ms,
             "members": copy.deepcopy(self.members),
         }
-        if self.unit is not None:
-            doc["unit"] = self.unit
         return doc
 
     def pending_doc(self) -> JSON:
-        doc: JSON = {"request_id": self.request_id, "zone_id": self.zone_id, "pending": True}
         if self.unit is not None:
-            doc["unit"] = self.unit
-        return doc
+            return {"request_id": self.request_id, "pending": True}
+        return {"request_id": self.request_id, "zone_id": self.zone_id, "pending": True}
 
     def same_request(self, zone_id: str | None, unit: int | None, kind: str, value: Value) -> bool:
         """A repeat of this request (S29: a band compares its two numbers)."""
@@ -276,9 +283,9 @@ class Controller:
         return {"min": rng["min"], "max": rng["max"], "step": element["step"]}
 
     def filter_reset_available(self, unit: Unit) -> bool:
-        """7.5.4: only while the filter sign reading is current, valid and on."""
+        """7.5.4, serin-multi's gate: a current, valid filter sign, lit or clear."""
         reading = unit.obs.get("filter_sign")
-        if reading is None or unit.reach != "reachable" or not is_on(reading.value):
+        if reading is None:
             return False
         return time.monotonic() - reading.time <= STALE_AFTER_S
 
@@ -688,6 +695,19 @@ class Controller:
         self.publish(self.outcome_message("refused", record))
 
     def outcome_message(self, t: str, record: CommandRecord) -> JSON:
+        if record.unit is not None:
+            # 9.9: serin-multi's unit command message, no zone_id or counts.
+            return {
+                "t": t,
+                "request_id": record.request_id,
+                "unit": record.unit,
+                "kind": record.kind,
+                "value": record.value,
+                "outcome": record.outcome,
+                "ns_reason": record.ns_reason,
+                "replayed": False,
+                "ms": record.ms,
+            }
         msg = record.result()
         msg.pop("members")
         msg["t"] = t
@@ -706,13 +726,12 @@ class Controller:
             changes: list[tuple[int, str, str]] = []
             members: list[JSON] = []
             if record.unit is not None:
-                targets, unit_command = [record.unit], True  # 10.8: one unit, never skipped
-            else:
-                targets, unit_command = self.zones[str(record.zone_id)].members, False
-            for addr in targets:
+                await self.run_unit_command(record, unconfirm, started)
+                return
+            for addr in self.zones[str(record.zone_id)].members:
                 unit = self.units[addr]
                 element = unit.constraint(record.kind)
-                if not unit_command and (element is None or not element.get("available")):
+                if element is None or not element.get("available"):
                     members.append({"unit": addr, "outcome": "skipped", "reason": "unsupported"})
                     continue
                 if unit.reach != "reachable":
@@ -748,6 +767,35 @@ class Controller:
                 self.set_reading(addr, key, value)
         finally:
             self.running = None
+
+    async def run_unit_command(
+        self, record: CommandRecord, unconfirm: bool, started: float
+    ) -> None:
+        """10.8 as serin-multi built it: the gate, then one write and a re-read."""
+        assert record.unit is not None
+        unit = self.units.get(record.unit)
+        changes: list[tuple[int, str, str]] = []
+        if unit is None or unit.cls != "I":
+            reason = "unsupported"  # no 404: the gate answers for an unknown unit
+        else:
+            reason = self.check_value(unit, record.kind, record.value)
+        if reason != "none":
+            record.outcome, record.ns_reason = "not_sent", reason
+        elif unconfirm or unit is None or unit.reach != "reachable":
+            # Sent once; no re-read showed the sign clear (never refused on reach).
+            record.outcome, record.ns_reason = "unconfirmed", "none"
+        else:
+            record.outcome, record.ns_reason = "confirmed", "none"
+            changes = self.effects(unit, record.kind, record.value)
+        record.targeted = 1
+        record.confirmed = 1 if record.outcome == "confirmed" else 0
+        record.pending = False
+        record.ms = int((time.monotonic() - started) * 1000)
+        self.publish(
+            self.outcome_message("command" if record.outcome != "not_sent" else "refused", record)
+        )
+        for addr, key, value in changes:
+            self.set_reading(addr, key, value)
 
     def effects(self, unit: Unit, kind: str, value: Value) -> list[tuple[int, str, str]]:
         if kind == "setpoint_band" and isinstance(value, dict):

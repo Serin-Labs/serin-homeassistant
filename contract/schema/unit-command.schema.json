@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serin.invalid/common-api/v1/unit-command.schema.json",
+  "title": "Answers of the unit command route and its read-back, Common API version 1",
+  "description": "contract/common-api-v1.md section 10.8: POST /api/v1/units/{addr}/commands and GET /api/v1/commands/{request_id}. A pending answer (202) or an outcome (200).",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["request_id", "pending"],
+      "properties": {
+        "request_id": {"type": "string"},
+        "pending": {"const": true}
+      }
+    },
+    {
+      "type": "object",
+      "required": ["request_id", "outcome", "ns_reason"],
+      "properties": {
+        "request_id": {"type": "string"},
+        "outcome": {"enum": ["confirmed", "unconfirmed", "not_sent"]},
+        "ns_reason": {"type": "string"},
+        "rounds": {"type": "integer", "minimum": 0},
+        "replayed": {"type": "boolean"},
+        "ms": {"type": "integer", "minimum": 0},
+        "pending": false
+      }
+    }
+  ]
+}
