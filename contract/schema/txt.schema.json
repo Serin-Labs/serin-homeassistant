@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serin.invalid/common-api/v1/txt.schema.json",
+  "title": "mDNS TXT record of a Serin controller, Common API version 1",
+  "description": "contract/common-api-v1.md section 4.1, as an object of key to text value.",
+  "type": "object",
+  "required": ["txtvers", "api", "path", "id", "vendor", "auth", "common"],
+  "properties": {
+    "txtvers": {"const": "1"},
+    "api": {"const": "1"},
+    "tier": {"type": "string"},
+    "path": {"const": "/"},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+    "vendor": {"const": "serin"},
+    "auth": {"enum": ["token", "none"]},
+    "common": {"type": "string", "pattern": "^[1-9][0-9]*$"}
+  },
+  "additionalProperties": {"type": "string"}
+}

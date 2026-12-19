@@ -49,6 +49,8 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "PT"]
+# A test client's read functions take their own timeout on purpose.
+ignore = ["ASYNC109"]
 
 [tool.mypy]
 python_version = "3.14"

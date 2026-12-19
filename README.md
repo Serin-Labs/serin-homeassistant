@@ -42,7 +42,20 @@ mypy
 pytest
 ```
 
-These are the steps of `.github/workflows/ci.yml`.
+These are the steps of `.github/workflows/ci.yml`, which runs them on every
+pull request and every push to `main`. `pytest` includes a run
+of the conformance suite against four mocks (the two fixtures, each in mode
+`token` and mode `none`), with the command check on.
+
+## Trying it
+
+```sh
+python -m serin_mock serve --fixture hub        # a mock on http://127.0.0.1:8080
+python -m serin_conformance                     # the suite against the mocks
+python -m serin_conformance --host <address> --token <value>   # against a controller, read-only
+```
+
+See `src/serin_mock/README.md` and `src/serin_conformance/README.md`.
 
 ## Licence
 

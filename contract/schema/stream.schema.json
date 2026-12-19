@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serin.invalid/common-api/v1/stream.schema.json",
+  "title": "Stream messages of /api/v1/stream, Common API version 1",
+  "description": "contract/common-api-v1.md section 9. One definition per message kind under $defs; a message of a kind not listed is ignored by a client. Unknown members are allowed everywhere.",
+  "type": "object",
+  "required": ["t", "n"],
+  "properties": {
+    "t": {"type": "string"},
+    "n": {"type": "integer", "minimum": 1}
+  },
+  "allOf": [
+    {"if": {"properties": {"t": {"const": "boundary"}}}, "then": {"$ref": "#/$defs/boundary"}},
+    {"if": {"properties": {"t": {"const": "device"}}}, "then": {"$ref": "#/$defs/device"}},
+    {"if": {"properties": {"t": {"const": "zone"}}}, "then": {"$ref": "#/$defs/zone"}},
+    {"if": {"properties": {"t": {"const": "unit"}}}, "then": {"$ref": "#/$defs/unit"}},
+    {"if": {"properties": {"t": {"const": "obs"}}}, "then": {"$ref": "#/$defs/obs"}},
+    {"if": {"properties": {"t": {"const": "seen"}}}, "then": {"$ref": "#/$defs/seen"}},
+    {"if": {"properties": {"t": {"const": "cond"}}}, "then": {"$ref": "#/$defs/cond"}},
+    {"if": {"properties": {"t": {"const": "command"}}}, "then": {"$ref": "#/$defs/outcome"}},
+    {
+      "if": {"properties": {"t": {"const": "refused"}}},
+      "then": {
+        "$ref": "#/$defs/outcome",
+        "not": {"required": ["ctr"]},
+        "description": "Delivered at most once and without ctr (contract S23)."
+      }
+    }
+  ],
+  "$defs": {
+    "decimal": {"type": "string", "pattern": "^-?[0-9]+(\\.[0-9]+)?$"},
+    "boundary": {
+      "type": "object",
+      "required": ["phase", "adm", "adm_ms", "bus", "crev"],
+      "properties": {
+        "phase": {"enum": ["replay_end", "heartbeat"]},
+        "adm": {"type": "string", "pattern": "^[0-9a-f]{16}-[0-9a-f]{8}-$"},
+        "adm_ms": {"type": ["integer", "null"], "minimum": 0},
+        "bus": {"enum": ["up", "down"]},
+        "crev": {"type": "integer"},
+        "epoch": {"type": "integer"},
+        "obs_seq": {"type": "integer"},
+        "journal_seq": {"type": "integer"},
+        "cmd_ctr": {"type": "integer"},
+        "now_us": {"type": "integer"}
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["fw_version", "update"],
+      "properties": {
+        "fw_version": {"type": ["string", "null"], "minLength": 1, "description": "null when the firmware cannot name its version"},
+        "update": {
+          "type": "object",
+          "required": ["state", "available_version"],
+          "properties": {
+            "state": {"type": "string"},
+            "available_version": {"type": ["string", "null"]}
+          }
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "required": ["id", "name", "lead", "shown", "members", "member_equipment", "crev"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^z[0-9]+$"},
+        "name": {"type": "string"},
+        "lead": {"type": "integer", "minimum": 0, "maximum": 255},
+        "shown": {"type": "integer", "minimum": 0, "maximum": 255},
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {"type": "integer", "minimum": 0, "maximum": 255}
+        },
+        "member_equipment": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "crev": {"type": "integer"},
+        "equipment_id": {"type": "integer"},
+        "group_number": {"type": ["integer", "null"]},
+        "members_differ": {"type": "boolean"}
+      }
+    },
+    "unit": {
+      "type": "object",
+      "required": ["addr", "equipment_id", "cls", "reach", "crev"],
+      "properties": {
+        "addr": {"type": "integer", "minimum": 0, "maximum": 255},
+        "equipment_id": {"type": "integer", "minimum": 0},
+        "cls": {"enum": ["I", "O", ""]},
+        "reach": {"type": "string", "description": "reachable, unreachable or unknown"},
+        "climate_action": {"type": ["string", "null"]},
+        "crev": {"type": "integer"},
+        "operating_status": {"type": "string"}
+      },
+      "if": {"properties": {"cls": {"const": "I"}}},
+      "then": {"required": ["climate_action"]}
+    },
+    "obs": {
+      "type": "object",
+      "required": ["unit", "equipment_id", "key", "value", "age_us", "freshness", "validity", "status"],
+      "properties": {
+        "unit": {"type": "integer", "minimum": 0, "maximum": 255},
+        "equipment_id": {"type": "integer", "minimum": 0},
+        "key": {"type": "string", "minLength": 1},
+        "value": {"type": "string"},
+        "age_us": {"type": ["integer", "null"], "minimum": 0},
+        "freshness": {"type": "string"},
+        "validity": {"type": "string"},
+        "status": {"type": "string"}
+      }
+    },
+    "seen": {
+      "type": "object",
+      "required": ["seen_seq"],
+      "properties": {"seen_seq": {"type": "integer", "minimum": 0}}
+    },
+    "cond": {
+      "type": "object",
+      "required": ["def", "subject", "state", "occurrence_id"],
+      "properties": {
+        "def": {"type": "string", "minLength": 1},
+        "subject": {"type": "integer", "minimum": 0, "maximum": 255, "description": "0 for the controller, else a unit's addr (S28)"},
+        "state": {"enum": ["present", "cleared"]},
+        "occurrence_id": {"type": "integer"},
+        "fault_code": {"type": "string", "description": "optional, on unit_fault_recorded only: absent when the controller no longer holds the evidence"}
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "description": "A zone command's outcome carries zone_id, confirmed and targeted; a unit command's (10.8) carries unit and no zone_id.",
+      "required": ["request_id", "kind", "value", "outcome", "ns_reason"],
+      "properties": {
+        "request_id": {"type": "string", "minLength": 1},
+        "zone_id": {"type": ["string", "null"]},
+        "kind": {"type": "string"},
+        "value": {
+          "anyOf": [
+            {"type": "string"},
+            {
+              "type": "object",
+              "required": ["heat", "cool"],
+              "additionalProperties": false,
+              "properties": {"heat": {"$ref": "#/$defs/decimal"}, "cool": {"$ref": "#/$defs/decimal"}}
+            }
+          ]
+        },
+        "unit": {"type": "integer"},
+        "outcome": {"enum": ["confirmed", "unconfirmed", "not_sent"]},
+        "ns_reason": {"type": "string"},
+        "confirmed": {"type": "integer", "minimum": 0},
+        "targeted": {"type": "integer", "minimum": 0}
+      },
+      "if": {"required": ["zone_id"]},
+      "then": {"required": ["confirmed", "targeted"]},
+      "else": {"required": ["unit"]}
+    }
+  }
+}

@@ -1,0 +1,251 @@
+{
+  "common": {
+    "version": 1,
+    "crev": 1
+  },
+  "device": {
+    "device_id": "02c0ffee0002",
+    "model": "Serin CN105",
+    "fw_version": "2.1.0",
+    "update": {
+      "state": "unknown",
+      "available_version": null
+    }
+  },
+  "name": "Den heat pump",
+  "units": [
+    {
+      "addr": 1,
+      "equipment_id": 1,
+      "cls": "I",
+      "model": "WU-25",
+      "zone_id": "z1",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "owner-configured",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 16.0,
+              "max": 31.0
+            },
+            "dry": {
+              "min": 16.0,
+              "max": 31.0
+            },
+            "heat": {
+              "min": 10.0,
+              "max": 31.0
+            },
+            "auto": {
+              "min": 16.0,
+              "max": 31.0
+            }
+          }
+        },
+        {
+          "kind": "setpoint_band",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "heat": {
+            "min": 10.0,
+            "max": 28.0
+          },
+          "cool": {
+            "min": 18.0,
+            "max": 31.0
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "quiet",
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "owner-configured",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": true,
+          "basis": "owner-configured",
+          "enum": [
+            "far_left",
+            "left",
+            "center",
+            "right",
+            "far_right",
+            "split",
+            "swing"
+          ]
+        }
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "id": "z1",
+      "equipment_id": 1,
+      "name": "Den heat pump",
+      "lead": 1,
+      "members": [
+        {
+          "unit": 1,
+          "equipment_id": 1
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "owner-configured",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 16.0,
+              "max": 31.0
+            },
+            "dry": {
+              "min": 16.0,
+              "max": 31.0
+            },
+            "heat": {
+              "min": 10.0,
+              "max": 31.0
+            },
+            "auto": {
+              "min": 16.0,
+              "max": 31.0
+            }
+          }
+        },
+        {
+          "kind": "setpoint_band",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "heat": {
+            "min": 10.0,
+            "max": 28.0
+          },
+          "cool": {
+            "min": 18.0,
+            "max": 31.0
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "quiet",
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "owner-configured",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": true,
+          "basis": "owner-configured",
+          "enum": [
+            "far_left",
+            "left",
+            "center",
+            "right",
+            "far_right",
+            "split",
+            "swing"
+          ]
+        }
+      ]
+    }
+  ]
+}

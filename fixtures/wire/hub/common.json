@@ -1,0 +1,2850 @@
+{
+  "common": {
+    "version": 1,
+    "crev": 1
+  },
+  "device": {
+    "device_id": "02c0ffee0001",
+    "model": "Serin Multi Zone Controller",
+    "fw_version": "1.4.0",
+    "update": {
+      "state": "available",
+      "available_version": "1.5.0"
+    }
+  },
+  "name": "Example House",
+  "units": [
+    {
+      "addr": 1,
+      "equipment_id": 1,
+      "cls": "I",
+      "zone_id": "z1",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "stopped",
+            "swing"
+          ]
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 2,
+      "equipment_id": 2,
+      "cls": "I",
+      "zone_id": "z1",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 3,
+      "equipment_id": 3,
+      "cls": "I",
+      "zone_id": "z1",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 4,
+      "equipment_id": 4,
+      "cls": "I",
+      "zone_id": "z4",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 5,
+      "equipment_id": 5,
+      "cls": "I",
+      "zone_id": "z5",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 6,
+      "equipment_id": 6,
+      "cls": "I",
+      "zone_id": "z6",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "dry",
+            "fan"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 1.0,
+          "ranges": {
+            "cool": {
+              "min": 18.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 18.0,
+              "max": 30.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 7,
+      "equipment_id": 107,
+      "cls": "I",
+      "zone_id": "z7",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_high",
+            "high"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 8,
+      "equipment_id": 8,
+      "cls": "I",
+      "zone_id": "z8",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 9,
+      "equipment_id": 9,
+      "cls": "I",
+      "zone_id": "z8",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 10,
+      "equipment_id": 10,
+      "cls": "I",
+      "zone_id": "z10",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 11,
+      "equipment_id": 11,
+      "cls": "I",
+      "zone_id": "z10",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 12,
+      "equipment_id": 12,
+      "cls": "I",
+      "zone_id": "z10",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 13,
+      "equipment_id": 13,
+      "cls": "I",
+      "zone_id": "z10",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 14,
+      "equipment_id": 14,
+      "cls": "I",
+      "zone_id": "z14",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 15,
+      "equipment_id": 15,
+      "cls": "I",
+      "zone_id": "z15",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 16,
+      "equipment_id": 16,
+      "cls": "I",
+      "zone_id": "z16",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 17,
+      "equipment_id": 17,
+      "cls": "I",
+      "zone_id": "z17",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 18,
+      "equipment_id": 18,
+      "cls": "I",
+      "zone_id": "z18",
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "filter_reset",
+          "available": true,
+          "basis": "reported-filter-sign",
+          "enum": [
+            "confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "addr": 51,
+      "equipment_id": 51,
+      "cls": "O",
+      "zone_id": null,
+      "name": "North yard",
+      "constraints": []
+    },
+    {
+      "addr": 52,
+      "equipment_id": 52,
+      "cls": "O",
+      "zone_id": null,
+      "name": "",
+      "constraints": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "z1",
+      "equipment_id": 1,
+      "name": "Living room",
+      "lead": 1,
+      "members": [
+        {
+          "unit": 1,
+          "equipment_id": 1
+        },
+        {
+          "unit": 2,
+          "equipment_id": 2
+        },
+        {
+          "unit": 3,
+          "equipment_id": 3
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "stopped",
+            "swing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "z4",
+      "equipment_id": 4,
+      "name": "Kitchen",
+      "lead": 4,
+      "members": [
+        {
+          "unit": 4,
+          "equipment_id": 4
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z5",
+      "equipment_id": 5,
+      "name": "Office",
+      "lead": 5,
+      "members": [
+        {
+          "unit": 5,
+          "equipment_id": 5
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z6",
+      "equipment_id": 6,
+      "name": "Server room",
+      "lead": 6,
+      "members": [
+        {
+          "unit": 6,
+          "equipment_id": 6
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "dry",
+            "fan"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 1.0,
+          "ranges": {
+            "cool": {
+              "min": 18.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 18.0,
+              "max": 30.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z7",
+      "equipment_id": 107,
+      "name": "Guest room",
+      "lead": 7,
+      "members": [
+        {
+          "unit": 7,
+          "equipment_id": 107
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_high",
+            "high"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z8",
+      "equipment_id": 8,
+      "name": "Hall",
+      "lead": 8,
+      "members": [
+        {
+          "unit": 8,
+          "equipment_id": 8
+        },
+        {
+          "unit": 9,
+          "equipment_id": 9
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z10",
+      "equipment_id": 10,
+      "name": "Open plan",
+      "lead": 10,
+      "members": [
+        {
+          "unit": 10,
+          "equipment_id": 10
+        },
+        {
+          "unit": 11,
+          "equipment_id": 11
+        },
+        {
+          "unit": 12,
+          "equipment_id": 12
+        },
+        {
+          "unit": 13,
+          "equipment_id": 13
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z14",
+      "equipment_id": 14,
+      "name": "Bedroom 1",
+      "lead": 14,
+      "members": [
+        {
+          "unit": 14,
+          "equipment_id": 14
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z15",
+      "equipment_id": 15,
+      "name": "Bedroom 2",
+      "lead": 15,
+      "members": [
+        {
+          "unit": 15,
+          "equipment_id": 15
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z16",
+      "equipment_id": 16,
+      "name": "Bedroom 3",
+      "lead": 16,
+      "members": [
+        {
+          "unit": 16,
+          "equipment_id": 16
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z17",
+      "equipment_id": 17,
+      "name": "Study",
+      "lead": 17,
+      "members": [
+        {
+          "unit": 17,
+          "equipment_id": 17
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    },
+    {
+      "id": "z18",
+      "equipment_id": 18,
+      "name": "",
+      "lead": 18,
+      "members": [
+        {
+          "unit": 18,
+          "equipment_id": 18
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "power",
+          "available": true,
+          "basis": "verified-family-control-evidence",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "kind": "mode",
+          "available": true,
+          "basis": "reported-heat-type",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        },
+        {
+          "kind": "setpoint",
+          "available": true,
+          "basis": "unit-reported-range",
+          "enum": null,
+          "unit": "C",
+          "step": 0.5,
+          "ranges": {
+            "cool": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "dry": {
+              "min": 19.0,
+              "max": 30.0
+            },
+            "heat": {
+              "min": 17.0,
+              "max": 28.0
+            },
+            "auto": {
+              "min": 19.0,
+              "max": 28.0
+            }
+          }
+        },
+        {
+          "kind": "fan",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "low",
+            "mid_low",
+            "mid_high",
+            "high",
+            "auto"
+          ]
+        },
+        {
+          "kind": "vane",
+          "available": true,
+          "basis": "verified-unit-capability-evidence",
+          "enum": [
+            "auto",
+            "pos1",
+            "pos2",
+            "pos3",
+            "pos4",
+            "pos5",
+            "swing"
+          ]
+        },
+        {
+          "kind": "hvane",
+          "available": false,
+          "basis": "family-evidence-unsupported",
+          "enum": null
+        }
+      ]
+    }
+  ]
+}

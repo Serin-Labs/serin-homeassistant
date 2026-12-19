@@ -1,0 +1,87 @@
+"""Loading a fixture file (fixtures/README.md describes the format)."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+JSON = dict[str, Any]
+
+# The repository's fixtures, next to src/ in a checkout.
+FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
+SHAPES = ("hub", "single")
+
+
+class FixtureError(ValueError):
+    """A fixture file that does not follow fixtures/README.md."""
+
+
+def fixture_path(name_or_path: str | Path) -> Path:
+    """`hub`, `single`, or a path to a fixture file."""
+    if isinstance(name_or_path, str) and name_or_path in SHAPES:
+        return FIXTURES_DIR / f"{name_or_path}.json"
+    return Path(name_or_path)
+
+
+def load_fixture(name_or_path: str | Path) -> JSON:
+    """Read a fixture and expand its constraint sets into each unit and zone."""
+    path = fixture_path(name_or_path)
+    raw: JSON = json.loads(path.read_text(encoding="utf-8"))
+    return expand(raw)
+
+
+def expand(raw: JSON) -> JSON:
+    data = copy.deepcopy(raw)
+    sets: dict[str, list[JSON]] = data.pop("constraint_sets", {})
+
+    def resolve(ref: Any, where: str) -> list[JSON]:
+        if isinstance(ref, list):
+            return copy.deepcopy(ref)
+        if isinstance(ref, str) and ref in sets:
+            return copy.deepcopy(sets[ref])
+        raise FixtureError(f"{where}: unknown constraint set {ref!r}")
+
+    if data.get("auth") not in ("token", "none"):
+        raise FixtureError("auth must be 'token' or 'none'")
+    if data["auth"] == "none" and data.get("password") is not None:
+        raise FixtureError("a controller in mode none has no password")
+
+    units: list[JSON] = data["units"]
+    seen: set[int] = set()
+    for unit in units:
+        addr = unit["addr"]
+        if addr in seen:
+            raise FixtureError(f"unit {addr} listed twice")
+        seen.add(addr)
+        unit.setdefault("equipment_id", addr)
+        unit.setdefault("reach", "reachable")
+        unit.setdefault("name", None)
+        unit["constraints"] = resolve(unit.get("constraints", []), f"unit {addr}")
+
+    for zone in data["zones"]:
+        members = sorted(
+            u["addr"] for u in units if u.get("zone_id") == zone["id"] and u["cls"] == "I"
+        )
+        if not members:
+            raise FixtureError(f"zone {zone['id']} has no indoor unit")
+        if len(members) > 16:
+            raise FixtureError(f"zone {zone['id']} has more than 16 members")
+        zone["members"] = members
+        zone["lead"] = members[0]
+        if "constraints" in zone:
+            zone["constraints"] = resolve(zone["constraints"], f"zone {zone['id']}")
+        else:
+            # None: the zone shows the constraints of the unit it shows (S32).
+            zone["constraints"] = None
+    addrs = {u["addr"] for u in units}
+    for issue in data.get("issues", []):
+        if issue["def"] != "bus_down" and issue["subject"] not in addrs:
+            # S28: a unit issue's subject is the unit's addr, not its equipment_id.
+            raise FixtureError(f"issue {issue['def']} names subject {issue['subject']}, no addr")
+    for unit in units:
+        zid = unit.get("zone_id")
+        if zid is not None and zid not in {z["id"] for z in data["zones"]}:
+            raise FixtureError(f"unit {unit['addr']} names unknown zone {zid}")
+    return data

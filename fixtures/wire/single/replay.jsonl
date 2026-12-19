@@ -1,0 +1,20 @@
+{"t":"device","n":1,"fw_version":"2.1.0","update":{"state":"unknown","available_version":null}}
+{"t":"zone","n":2,"id":"z1","equipment_id":1,"name":"Den heat pump","lead":1,"shown":1,"members":[1],"member_equipment":[1],"members_differ":false,"crev":1}
+{"t":"unit","n":3,"addr":1,"equipment_id":1,"cls":"I","reach":"reachable","operating_status":"heating","climate_action":"heating","crev":1}
+{"t":"obs","n":4,"unit":1,"equipment_id":1,"key":"power","value":"on","seq":4294967297,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":5,"unit":1,"equipment_id":1,"key":"mode","value":"auto","seq":4294967298,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":6,"unit":1,"equipment_id":1,"key":"target_temp","value":"22.0","seq":4294967299,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":7,"unit":1,"equipment_id":1,"key":"target_temp_heat","value":"20.0","seq":4294967300,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":8,"unit":1,"equipment_id":1,"key":"target_temp_cool","value":"24.0","seq":4294967301,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":9,"unit":1,"equipment_id":1,"key":"fan","value":"auto","seq":4294967302,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":10,"unit":1,"equipment_id":1,"key":"vane","value":"auto","seq":4294967303,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":11,"unit":1,"equipment_id":1,"key":"hvane","value":"center","seq":4294967304,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":12,"unit":1,"equipment_id":1,"key":"intake_temp","value":"21.5","seq":4294967305,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":13,"unit":1,"equipment_id":1,"key":"operation_on","value":"on","seq":4294967306,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":14,"unit":1,"equipment_id":1,"key":"fault","value":"","seq":4294967307,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":15,"unit":1,"equipment_id":1,"key":"ambient_temp","value":"7.0","seq":4294967308,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":16,"unit":1,"equipment_id":1,"key":"compressor_hz","value":"28","seq":4294967309,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":17,"unit":1,"equipment_id":1,"key":"power_w","value":"450","seq":4294967310,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"obs","n":18,"unit":1,"equipment_id":1,"key":"energy_kwh","value":"123.4","seq":4294967311,"age_us":0,"freshness":"current","validity":"valid","validity_reason":"none","provenance":"unit","time_status":"absent","status":"ok"}
+{"t":"seen","n":19,"seen_seq":0}
+{"t":"boundary","n":20,"phase":"replay_end","adm":"0123456789abcdef-00000001-","adm_ms":300000,"bus":"up","crev":1,"epoch":1,"now_us":0}
