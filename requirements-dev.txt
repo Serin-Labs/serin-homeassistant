@@ -1,0 +1,9 @@
+# Exact versions CI installs, so a lint or type-check result does not move
+# with a new release of a tool. Raise them on purpose, in their own commit.
+aiohttp==3.14.5
+jsonschema==4.26.0
+mypy==2.5.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.8
+zeroconf==0.154.1

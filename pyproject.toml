@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+# The repository's development project: the mock controller and the
+# conformance suite. It is not published. The library `aioserin` gets its
+# own pyproject.toml under packages/aioserin/ when it is written, and that
+# one is published to PyPI.
+[project]
+name = "serin-homeassistant-tools"
+version = "0.1.0"
+description = "Mock controller and conformance suite for the Serin Common API"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+dependencies = [
+    "aiohttp>=3.13",
+    "jsonschema>=4.23",
+    "pytest>=8.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.15",
+    "pytest-asyncio>=1.0",
+    "ruff>=0.11",
+]
+# python-zeroconf lets the conformance suite read a real host's mDNS record.
+discovery = ["zeroconf>=0.140"]
+
+[project.scripts]
+serin-mock = "serin_mock.__main__:main"
+serin-conformance = "serin_conformance.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/serin_mock", "src/serin_conformance"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "PT"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*", "zeroconf", "zeroconf.*"]
+ignore_missing_imports = true
