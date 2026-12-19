@@ -210,6 +210,8 @@ class Controller:
         self.records: dict[str, CommandRecord] = {}
         self.running: CommandRecord | None = None
         self.unconfirm_next = False
+        self.drop_refused = 0
+        self.outcome_ctr = 0
         self.restarting = False
         self.on_crev: list[Callable[[], None]] = []
 
@@ -519,6 +521,13 @@ class Controller:
             self.subscribers.remove(subscriber)
 
     def publish(self, message: JSON) -> None:
+        if message.get("t") == "refused" and self.drop_refused > 0:
+            # S23: refusals are at most once; the hook stands for a full ring.
+            self.drop_refused -= 1
+            return
+        if message.get("t") == "command":
+            self.outcome_ctr += 1
+            message = {**message, "ctr": self.outcome_ctr}
         for subscriber in list(self.subscribers):
             subscriber.send(copy.deepcopy(message))
 

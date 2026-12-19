@@ -19,7 +19,7 @@ from serin_conformance.checks import (
     check_replay_order,
     check_txt,
 )
-from serin_mock import FIXTURES_DIR, load_fixture
+from serin_mock import FIXTURES_DIR, RunningMock, load_fixture
 from serin_mock.__main__ import dump
 
 WIRE = FIXTURES_DIR / "wire"
@@ -210,3 +210,36 @@ def test_conformance_suite_lists_every_finding_of_a_host(monkeypatch: pytest.Mon
     assert "common/device: lacks member 'update'" in summary
     assert "lacks member 'adm'" in summary
     assert summary.count("lacks member 'update'") == 1
+
+
+def test_suite_accepts_a_skipped_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host that skips every `refused` message still conforms (S23: at most once)."""
+    from serin_mock.state import Controller
+    from serin_mock.thread import MockThread
+
+    publish = Controller.publish
+
+    def without_refusals(self: Controller, message: dict[str, object]) -> None:
+        if message.get("t") != "refused":
+            publish(self, message)
+
+    monkeypatch.setattr(Controller, "publish", without_refusals)
+    mock = MockThread("single", heartbeat_s=0.5)
+    try:
+        # The unit itself no longer takes power while its zone still offers it:
+        # the harmless command ends not_sent with no frame, a refusal.
+        def refuse_power(m: RunningMock) -> None:
+            element = m.controller.units[1].constraint("power")
+            assert element is not None
+            element["available"] = False
+
+        mock.call(refuse_power)
+        host = mock.url.removeprefix("http://")
+        result = subprocess.run(
+            [sys.executable, "-m", "serin_conformance", "--host", host, "--commands",
+             "--heartbeat-timeout", "5", "--outcome-wait", "2", "-k", "harmless"],
+            capture_output=True, text=True, timeout=120, check=False,
+        )  # fmt: skip
+    finally:
+        mock.stop()
+    assert result.returncode == 0, result.stdout[-3000:]

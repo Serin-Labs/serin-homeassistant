@@ -27,7 +27,7 @@ runs the same tests.
 | Static read | every member of `GET /api/v1/common`, zone and unit consistency, the constraint rules (the six kinds always listed, the one vocabulary of fan and vane words in its order, mode order, `setpoint_band` in place of the two retired kinds, no `filter_reset` on a zone, setpoint ranges on the grid, `range.step` equal to `step`) | 7 |
 | Version and mode | `common.version` at least 1; TXT `common`, `id` and `auth` equal to the document and the probe | 3, 5 |
 | Stream | the handshake echoes `serin.v1`; one fresh attach read to `replay_end` and the first heartbeat; replay order; every message's members; `n` with no gap; every unit and zone of the static document in the replay; readings' words and numbers; issue subjects; `crev` equal to the document's | 9, 8, 11 |
-| Commands, with `--commands` | one `power` command carrying the value the zone already reads; its `202`/`200` answer, its `command` or `refused` message within 25 s, and the read-back | 10 |
+| Commands, with `--commands` | one `power` command carrying the value the zone already reads; its `202`/`200` answer, its `command` message within 25 s (a `refused` one may be skipped, S23), and the read-back | 10 |
 
 ## Safe against a real controller
 
@@ -65,6 +65,7 @@ host 192.0.2.10: 3 finding(s)
 | `--token VALUE` | `$SERIN_TOKEN` | an API token, for mode `token` |
 | `--commands` | off | also send one harmless command |
 | `--command-zone z<N>` | the first usable | the zone for `--commands` |
+| `--outcome-wait S` | 25 | how long to wait for the command's outcome on the stream before reading it by id |
 | `--heartbeat-timeout S` | 35 | how long to wait for a heartbeat after `replay_end` |
 | `--discovery-timeout S` | 5 | how long to browse mDNS |
 | `--report PATH` | none | write the findings as JSON |

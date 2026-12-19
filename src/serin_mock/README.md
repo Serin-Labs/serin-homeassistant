@@ -79,6 +79,7 @@ controller serves them. All answer `200`.
 | `update` | `{"available_version": "1.6.0"}` (none: current) | `device` message; `crev` moves; boundary |
 | `obs` | `{"unit": 1, "key": "intake_temp", "value": "22.0"}` | one reading changes |
 | `unconfirm-next` | `{}` | the next command ends `unconfirmed` and changes nothing |
+| `stream/drop-refused` | `{"count": 1}` | the next `count` `refused` messages are not sent, as when the controller's refusal ring overflows (S23); the outcome stays readable by id |
 | `generation/roll` | `{}` | a new request-id generation now; the old one retires |
 | `fault` | `{"unit": 8, "code": "6602"}` | `fault` reading, and `unit_fault_recorded` raised with `fault_code` |
 

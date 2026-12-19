@@ -48,7 +48,9 @@ def pick_zone(messages: list[JSON], common: Any, wanted: str | None) -> tuple[st
     return None
 
 
-async def send_one(target: Target, common: Any, wanted: str | None) -> list[str]:
+async def send_one(
+    target: Target, common: Any, wanted: str | None, wait_s: float = OUTCOME_WAIT_S
+) -> list[str]:
     found: list[str] = []
     async with Stream(target) as stream:
         end = await stream.until(
@@ -68,11 +70,9 @@ async def send_one(target: Target, common: Any, wanted: str | None) -> list[str]
         found += schema_findings("command", answer.body, f"POST {zone_id} answer")
         outcome = await stream.until(
             lambda m: m.get("t") in ("command", "refused") and m.get("request_id") == rid,
-            timeout=OUTCOME_WAIT_S,
+            timeout=wait_s,
         )
-        if outcome is None:
-            found.append(f"no command or refused message for {rid} within {OUTCOME_WAIT_S} s")
-        else:
+        if outcome is not None:
             found += check_outcome(outcome, rid, "power", value)
         back = await request(target, "GET", f"/api/v1/zones/{zone_id}/commands/{rid}")
         if back.status != 200:
@@ -81,6 +81,14 @@ async def send_one(target: Target, common: Any, wanted: str | None) -> list[str]
             found += schema_findings("command", back.body, "GET read-back")
             if outcome is not None and back.body.get("outcome") != outcome.get("outcome"):
                 found.append("GET read-back outcome differs from the stream's")
+        if outcome is None:
+            # S23: a `refused` message may be skipped, a `command` message may not.
+            sent = back.status == 200 and back.body.get("outcome") != "not_sent"
+            if back.status != 200 or sent:
+                found.append(
+                    f"no command message for {rid} within {wait_s} s"
+                    + (" although a frame was sent (S23: exactly once)" if sent else "")
+                )
         found += check_n(stream.capture.messages)
     return found
 
@@ -88,5 +96,13 @@ async def send_one(target: Target, common: Any, wanted: str | None) -> list[str]
 def test_harmless_command(
     target: Target, common: Any, request: pytest.FixtureRequest, findings: list[str]
 ) -> None:
-    findings += run(send_one(target, common, request.config.getoption("--command-zone")))
+    config = request.config
+    findings += run(
+        send_one(
+            target,
+            common,
+            config.getoption("--command-zone"),
+            config.getoption("--outcome-wait"),
+        )
+    )
     report(findings)

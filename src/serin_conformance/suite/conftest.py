@@ -35,6 +35,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
     group.addoption("--command-zone", help="the zone for --commands; default: the first usable")
     group.addoption(
+        "--outcome-wait",
+        type=float,
+        default=25.0,
+        help="seconds to wait for a command's outcome on the stream (default 25, section 10.6)",
+    )
+    group.addoption(
         "--heartbeat-timeout",
         type=float,
         default=35.0,

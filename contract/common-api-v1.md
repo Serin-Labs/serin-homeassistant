@@ -781,10 +781,10 @@ A client never depends on the order between a `command` message and the
 every 30 seconds. **Settled here (S18):**
 
 - The period is fixed at 30 s in version 1.
-- The controller also sends a `boundary` with `phase` `heartbeat` at once
-  whenever `adm`, `bus` or `crev` changes, so a client never holds a
-  retired prefix or an old `crev` for long. This is outside the 30-second
-  schedule, which carries on.
+- The controller also sends a `boundary` with `phase` `heartbeat` within
+  about one second of a change in `adm`, `bus` or `crev`, so a client never
+  holds a retired prefix or an old `crev` for long. Such an extra
+  `boundary` does not move the 30-second schedule, which carries on.
 - A client that has received no `boundary` for 75 seconds closes the
   connection and attaches again.
 
@@ -900,7 +900,8 @@ kinds have the same members.
 | `ns_reason` | string | req | why nothing was sent; `none` otherwise (10.5) |
 | `confirmed` | integer | req on a zone command | members confirmed |
 | `targeted` | integer | req on a zone command | members that should have been written |
-| `rounds`, `replayed`, `ms`, `ctr` | integer, boolean | opt | serin-multi's members |
+| `rounds`, `replayed`, `ms` | integer, boolean | opt | serin-multi's members |
+| `ctr` | integer | opt on `command`, never on `refused` | serin-multi's outcome counter |
 
 A unit command's message is serin-multi's existing unit `command` message:
 it has no `zone_id`, `confirmed` or `targeted`. A client keys on
@@ -910,9 +911,17 @@ it has no `zone_id`, `confirmed` or `targeted`. A client keys on
 is a command that put none (`not_sent` with no frame). **Settled here
 (S23):**
 
-- Every terminal outcome of a newly admitted zone or unit command reaches the
-  stream exactly once, as `command` or as `refused`, including an outcome
-  the `POST` already answered with `200`.
+- A `command` message reaches the stream exactly once for each command
+  that put a frame on the bus.
+- A `refused` message arrives **at most once**, also for an outcome the
+  `POST` already answered with `200`. Refusals are not paced by the bus;
+  under a burst the controller's refusal ring (8 records on serin-multi)
+  overflows, and the controller skips the oldest refusals rather than
+  closing any stream. A `refused` message carries no `ctr`.
+- A client with no outcome for its `request_id` within its wait (10.6)
+  reads the outcome by id (10.7, or 10.8 for a unit command) or treats the
+  command as failed. It does not close the stream for a missing `refused`
+  message.
 - A `POST` that only repeats a request id already admitted sends no new
   message.
 - A client treats the two kinds alike and keys on `request_id`. The
@@ -1034,8 +1043,11 @@ The outcome arrives as a `command` or `refused` message with the same
 ### 10.6 Timing
 
 A zone command finishes within 20 seconds of admission. A client waits for
-its outcome for 25 seconds; with none by then it reports an error, closes
-the stream and attaches again.
+its outcome for 25 seconds. With none by then it reads the outcome by id
+once (10.7, or 10.8 for a unit command): a `refused` message may have been
+skipped (S23). A `200` there is the outcome; a `202`, an error or no answer
+is reported as an error, and the client closes the stream and attaches
+again.
 
 The entity shows the new value when the `obs` message arrives, not when the
 command is sent.
@@ -1050,7 +1062,7 @@ command is sent.
 | `not_sent` with `not_ready`, `throttled`, `unreachable`, `zone_budget`, `bus_down`, `slot_busy`, `no_arbitration`, `restarting`, or a word it does not know | an error: try again |
 | `not_sent` with `listen_only` or `fault` | an error naming the controller's state; a retry will not help |
 | `409 command-busy` | one retry after the next `command` or `refused` message, or after 5 s, whichever is first; then an error |
-| no outcome in 25 s | an error; the stream is attached again |
+| no outcome in 25 s, and none by id either | an error; the stream is attached again |
 
 The last three rows of `not_sent` above are **settled here (S27)**: the
 design's table left them out.
@@ -1070,8 +1082,8 @@ with the result once done:
 
 `404` `no-such-request` for an id never admitted; `409`
 `stale-request-id` for one from a retired generation or an earlier boot.
-A client uses this route only when it lost the stream while a command was
-running.
+A client uses this route when it lost the stream while a command was
+running, and when no outcome arrived within its wait (10.6).
 
 ### 10.8 The filter reset: a unit command
 
@@ -1124,8 +1136,9 @@ missing or out of bounds; `404` `no-such-request` for an id never admitted;
 `request-id-reused` when the query names another unit, kind or value than
 the id was admitted with.
 
-**Settled here (S30).** A client of this API uses the read-back only when
-it lost the stream while a reset ran, as for zone commands (10.7).
+**Settled here (S30).** A client of this API uses the read-back as for
+zone commands (10.7): after a lost stream, or with no outcome within its
+wait.
 
 ## 11. Issues
 
@@ -1228,12 +1241,12 @@ R3; S29 and S30 were added then.
 | S15 | 9.1 | a client sends nothing; a controller may accept serin-multi's subscriptions |
 | S16 | 9.2 | at least one stream place a client of this API can take |
 | S17 | 9.4 | `device` is the first message of the replay |
-| S18 | 9.5 | heartbeat fixed at 30 s; an extra `boundary` at once when `adm`, `bus` or `crev` changes; 75 s without a `boundary` means a dead stream. The extra `boundary` is in the design since 2026-12-19 |
+| S18 | 9.5 | heartbeat fixed at 30 s; an extra `boundary` within about a second of a change in `adm`, `bus` or `crev`, outside the schedule; 75 s without a `boundary` means a dead stream. The extra `boundary` is in the design since 2026-12-19 |
 | S19 | 9.6 | `device` message members |
 | S20 | 9.7 | the required members of `obs` |
 | S21 | 9.8 | `seen_seq` `0` where there is no watermark |
 | S22 | 9.8 | `fault_code` on a `unit_fault_recorded` `cond` message. In the design since 2026-12-19 |
-| S23 | 9.9 | every terminal outcome reaches the stream exactly once; repeats send nothing; other clients' outcomes are ignored. In the design since 2026-12-19 |
+| S23 | 9.9 | `command` exactly once; `refused` at most once and without `ctr` (firmware finding, 2026-12-19); a missing outcome is read by id; repeats send nothing; other clients' outcomes are ignored. In the design since 2026-12-19 |
 | S24 | 10.2 | fixed prefix `<boot nonce>-00000000-` and `adm_ms` `null` where there are no generations |
 | S25 | 10.3 | `mode` to an off member powers it on first |
 | S26 | 10.4 | a well-formed but unacceptable value is admitted and ends `bad_arg`; only a malformed one is `400` |

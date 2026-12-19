@@ -387,3 +387,55 @@ async def test_mock_counts_parallel_requests() -> None:
         await c.close()
     await mock.close()
     assert stats[1]["max_parallel"] >= 2
+
+
+async def outcome_or_read_back(
+    s: Session, request_id: str, read_back_path: str, wait_s: float
+) -> JSON:
+    """What a client does (S23, 10.6): wait for the stream, then read by id."""
+    try:
+        return await s.stream.until(
+            lambda m: m["t"] in ("command", "refused") and m["request_id"] == request_id,
+            timeout=wait_s,
+        )
+    except TimeoutError, AssertionError:
+        status, body, _ = await s.http.call("GET", read_back_path)
+        assert status == 200, body
+        result: JSON = body
+        return result
+
+
+async def test_a_skipped_refusal_is_recovered_by_id(hub: RunningMock, hub_token: str) -> None:
+    """`refused` is at most once; the read-back still has the outcome (S23)."""
+    async with Session(hub, hub_token) as s:
+        await s.http.hook("stream/drop-refused", {"count": 2})
+        _, _, zone_rid = await s.send("z4", "fan", "turbo")  # ends bad_arg, no frame
+        zone = await outcome_or_read_back(
+            s, zone_rid, f"/api/v1/zones/z4/commands/{zone_rid}", wait_s=1.0
+        )
+        assert (zone["outcome"], zone["ns_reason"]) == ("not_sent", "bad_arg")
+        assert "t" not in zone  # it came from the read-back, not the stream
+
+        _, body, unit_rid = await unit_command(s, 4, "power", "on")  # refused at once
+        assert body["ns_reason"] == "unsupported"
+        unit = await outcome_or_read_back(
+            s, unit_rid, f"/api/v1/commands/{unit_rid}?unit=4&kind=power&value=on", wait_s=1.0
+        )
+        assert (unit["outcome"], unit["ns_reason"]) == ("not_sent", "unsupported")
+        assert "t" not in unit
+
+        # The ring has room again: the next refusal reaches the stream, with no ctr.
+        _, _, third = await s.send("z4", "fan", "turbo")
+        message = await s.outcome(third)
+        assert message["t"] == "refused"
+        assert "ctr" not in message
+
+
+async def test_command_messages_carry_ctr(hub: RunningMock, hub_token: str) -> None:
+    async with Session(hub, hub_token) as s:
+        _, _, first = await s.send("z4", "power", "on")
+        a = await s.outcome(first)
+        _, _, second = await s.send("z4", "power", "on")
+        b = await s.outcome(second)
+        assert (a["t"], b["t"]) == ("command", "command")
+        assert b["ctr"] == a["ctr"] + 1

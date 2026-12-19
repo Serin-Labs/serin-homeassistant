@@ -693,6 +693,12 @@ def hook_unconfirm(mock: MockServer, body: JSON) -> JSON | None:
     return None
 
 
+def hook_drop_refused(mock: MockServer, body: JSON) -> JSON | None:
+    """Skip the next `count` refused messages, as a full refusal ring does (S23)."""
+    mock.controller.drop_refused = int(body.get("count", 1))
+    return None
+
+
 def hook_roll(mock: MockServer, body: JSON) -> JSON | None:
     mock.controller.roll_generation()
     return {"adm": mock.controller.adm()}
@@ -717,6 +723,7 @@ HOOKS: dict[str, Callable[[MockServer, JSON], JSON | None]] = {
     "update": hook_update,
     "obs": hook_obs,
     "unconfirm-next": hook_unconfirm,
+    "stream/drop-refused": hook_drop_refused,
     "generation/roll": hook_roll,
     "fault": hook_fault,
 }
