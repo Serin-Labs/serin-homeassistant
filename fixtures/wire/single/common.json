@@ -18,7 +18,7 @@
       "addr": 1,
       "equipment_id": 1,
       "cls": "I",
-      "model": null,
+      "model": "WU-25",
       "zone_id": "z1",
       "constraints": [
         {

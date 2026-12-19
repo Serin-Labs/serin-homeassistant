@@ -43,12 +43,12 @@
     },
     "unit": {
       "type": "object",
-      "required": ["addr", "equipment_id", "cls", "model", "zone_id"],
+      "required": ["addr", "equipment_id", "cls", "zone_id"],
       "properties": {
         "addr": {"type": "integer", "minimum": 0, "maximum": 255},
         "equipment_id": {"type": "integer", "minimum": 0},
         "cls": {"enum": ["I", "O", ""]},
-        "model": {"type": ["string", "null"]},
+        "model": {"type": "string", "minLength": 1, "description": "optional: only when the firmware has a name for the unit"},
         "zone_id": {"type": ["string", "null"], "pattern": "^z[0-9]+$"},
         "name": {"type": "string"},
         "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}}

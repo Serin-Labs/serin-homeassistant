@@ -31,7 +31,7 @@
     {"id": "z1", "name": "Den heat pump"}
   ],
   "units": [
-    {"addr": 1, "cls": "I", "model": null, "zone_id": "z1", "constraints": "cn105",
+    {"addr": 1, "cls": "I", "model": "WU-25", "zone_id": "z1", "constraints": "cn105",
      "obs": {"power": "on", "mode": "auto", "target_temp": "22.0", "target_temp_heat": "20.0", "target_temp_cool": "24.0",
              "fan": "auto", "vane": "auto", "hvane": "center", "intake_temp": "21.5", "operation_on": "on", "fault": "",
              "ambient_temp": "7.0", "compressor_hz": "28", "power_w": "450", "energy_kwh": "123.4"},

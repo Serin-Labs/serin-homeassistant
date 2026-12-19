@@ -118,6 +118,23 @@ async def test_mode_change_does_not_move_crev(hub: RunningMock, hub_token: str) 
         if c["kind"] == "setpoint"
     )
     assert sp["range"] == {"min": 17.0, "max": 28.0, "step": 0.5}  # heat's range now
+    assert sp["available"] is True
+
+
+async def test_setpoint_available_follows_the_current_mode(hub: RunningMock) -> None:
+    """S10: `available` means the current mode's range is known; `ranges` stays."""
+    http = Http(hub)
+    await http.hook("obs", {"unit": 4, "key": "mode", "value": "fan"})
+    token = await token_for(hub)
+    reader = Http(hub, token)
+    _, common, _ = await reader.call("GET", "/api/v1/common")
+    await reader.close()
+    await http.close()
+    z4 = next(z for z in common["zones"] if z["id"] == "z4")
+    sp = next(c for c in z4["constraints"] if c["kind"] == "setpoint")
+    assert (sp["available"], sp["range"]) == (False, None)
+    assert sp["ranges"]["heat"] == {"min": 17.0, "max": 28.0}
+    assert check_common(common) == []
 
 
 async def test_update_offer_sends_device_and_crev(hub: RunningMock, hub_token: str) -> None:

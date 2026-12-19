@@ -290,6 +290,8 @@ class Controller:
             e = copy.deepcopy(element)
             if e["kind"] == "setpoint":
                 e["range"] = self.setpoint_range(e, mode)
+                # S10: serin-multi's meaning, the current mode's range is known.
+                e["available"] = bool(element.get("available")) and e["range"] is not None
             if e["kind"] == "filter_reset" and unit is not None:
                 e["available"] = self.filter_reset_available(unit)  # S12: no crev move
             out.append(e)
@@ -308,9 +310,10 @@ class Controller:
                 "addr": unit.addr,
                 "equipment_id": unit.equipment_id,
                 "cls": unit.cls,
-                "model": unit.model,
-                "zone_id": unit.zone_id,
             }
+            if unit.model:
+                doc["model"] = unit.model  # optional: only when the firmware has a name
+            doc["zone_id"] = unit.zone_id
             if unit.cls == "O":
                 doc["name"] = unit.name or ""
             doc["constraints"] = self.render_constraints(

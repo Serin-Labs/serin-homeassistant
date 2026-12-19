@@ -127,6 +127,12 @@ def check_constraints(constraints: list[JSON], where: str) -> list[str]:
         rng = element.get("range")
         if isinstance(rng, dict) and rng.get("step") != step:
             out.append(f"{where}/setpoint: range.step {rng.get('step')} differs from step {step}")
+        if "range" in element and element.get("available") is not (rng is not None):
+            out.append(
+                f"{where}/setpoint: available is {element.get('available')} but range is "
+                f"{'null' if rng is None else 'known'} (S10: available means the current "
+                "mode's range is known)"
+            )
     return out
 
 

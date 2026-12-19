@@ -72,6 +72,17 @@ def test_hub_fixture_has_what_the_brief_asks_for() -> None:
     assert cooling_only
 
 
+def test_unit_model_is_optional() -> None:
+    """The hub's firmware has no model names; the one-unit fixture has one."""
+    hub, _, _ = wire("hub")
+    single, _, _ = wire("single")
+    hub_units, single_units = hub["units"], single["units"]
+    assert isinstance(hub_units, list)
+    assert isinstance(single_units, list)
+    assert all("model" not in u for u in hub_units)
+    assert single_units[0]["model"] == "WU-25"
+
+
 def test_single_fixture_is_a_cn105_shape() -> None:
     single = load_fixture("single")
     assert single["auth"] == "none"

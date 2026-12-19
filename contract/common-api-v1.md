@@ -406,7 +406,7 @@ string when the state is `available` and `null` otherwise.
 | `addr` | integer | req | the bus address, 0 to 255 |
 | `equipment_id` | integer | req | the durable equipment identity behind the address; 0 when none is assigned |
 | `cls` | string | req | `"I"` (indoor), `"O"` (outdoor) or `""` (class not known yet) |
-| `model` | string or null | req | the unit's model as the controller knows it; `null` when not known |
+| `model` | string | opt | the unit's model name; sent only when the firmware has one |
 | `zone_id` | string or null | req | the zone the unit belongs to; `null` for an outdoor unit or a unit in no zone |
 | `constraints` | array | req on `I`, opt otherwise | one constraint per command kind (7.5), and `filter_reset` where the unit has a filter sign |
 | `name` | string | opt | an outdoor unit's name set by the owner; `""` when not named |
@@ -417,8 +417,9 @@ string when the state is `available` and `null` otherwise.
   `indoor` and `outdoor`; the existing member wins.
 - A unit of class `""` is one the controller has not classified yet. A
   client makes no entity for it and waits for a new `crev`.
-- `model` is a new member. `null` is the honest answer for a firmware that
-  does not read the model.
+- `model` is optional: a firmware sends it only when it has a name for the
+  unit, and never sends `null` or `""` for it. serin-multi does not send it.
+  A client names the device without it.
 - An outdoor unit's `constraints`, when present, is `[]`; a client treats an
   absent one as `[]`.
 - The document carries only the members above. A controller MAY add the
@@ -514,8 +515,11 @@ shows no text from `basis`.
 - A client reads limits only from `ranges`, for the mode it is about to
   use, and never from `range`, which follows the mode at the moment the
   document was made.
-- `available` is `true` when at least one mode's range is known. Whether a
-  setpoint can be sent in one mode is whether `ranges[mode]` is not `null`.
+- `available` keeps serin-multi's meaning: the range of the mode the unit
+  runs now is known (`range` is not `null`). It follows the mode, so it
+  changes without a new `crev` (S12). A client takes its limits for each
+  mode from `ranges` and treats a `null` there as unknown: it offers no
+  setpoint in that mode.
 - A setpoint value is on the grid: a multiple of `step`.
 
 #### 7.5.2 `setpoint_band`
@@ -1185,9 +1189,9 @@ R3; S29 and S30 were added then.
 | S5 | 5.4 | `DELETE /api/v1/token`: no body, `204`; `401` without a credential or with an unknown token; a session alone is `403 token-required`; the stream closes `4002`; absent in mode `none` |
 | S6 | 7.1 | `name` is never empty |
 | S7 | 7.1 | `common.crev` in the static document. In the design since 2026-12-19 |
-| S8 | 7.3 | `cls` stays `"I"`/`"O"`/`""`; class `""` makes no entity; `model` may be `null`; outdoor `constraints` is `[]` or absent; live members come only from the stream. In the design since 2026-12-19 |
+| S8 | 7.3 | `cls` stays `"I"`/`"O"`/`""`; class `""` makes no entity; `model` optional, sent only when known; outdoor `constraints` is `[]` or absent; live members come only from the stream. In the design since 2026-12-19 |
 | S9 | 7.5 | the six kinds always listed; `setpoint_band` only where offered; `filter_reset` only on a unit with a filter sign; `basis` is not branched on; `owner-configured` for a list a person set |
-| S10 | 7.5.1 | top-level `step` beside `range.step`; `ranges` keys are the modes that take a setpoint, never `fan`; a client never reads `range`; `available` means "some mode has a range" |
+| S10 | 7.5.1 | top-level `step` beside `range.step`; `ranges` keys are the modes that take a setpoint, never `fan`; a client never reads `range`; `available` keeps serin-multi's meaning, the current mode's range is known; a `null` in `ranges` is unknown |
 | S11 | 7.5.2 | `setpoint_band`'s element carries `step`, `heat` and `cool` ranges; `heat` equal to `cool` is accepted; sent in `auto` (replaces the earlier S11 on two kinds) |
 | S12 | 7.6, 7.5.4 | `crev` need not move for members that follow the current mode, nor for `filter_reset`'s `available`; a client offers the reset from the `filter_sign` reading |
 | S13 | 8 | on/off readings compared without case; unknown words are unknown; `fault` `""` means none |
