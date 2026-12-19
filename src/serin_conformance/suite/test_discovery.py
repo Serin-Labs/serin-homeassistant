@@ -35,6 +35,8 @@ def browse_txt(host: str, timeout: float) -> dict[str, str] | None:
     except ImportError:
         pytest.skip("mDNS check needs python-zeroconf: pip install zeroconf")
     address = socket.gethostbyname(host.split(":")[0])
+    if address.startswith("127."):
+        pytest.skip("a loopback host announces nothing over mDNS")
     found: dict[str, str] = {}
 
     class Listener(ServiceListener):

@@ -164,7 +164,8 @@ def findings(request: pytest.FixtureRequest, target: Target) -> Iterator[list[st
     yield found
     if found:
         store = request.config.stash[FINDINGS]
-        store.setdefault(target.label, []).extend(found)
+        items = store.setdefault(target.label, [])
+        items += [f for f in found if f not in items]  # the probe and the static read overlap
 
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:

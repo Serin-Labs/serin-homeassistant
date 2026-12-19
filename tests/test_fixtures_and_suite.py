@@ -149,3 +149,45 @@ def test_conformance_suite_passes_on_the_mock() -> None:
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
     assert "28 passed" in result.stdout
+
+
+def test_conformance_suite_lists_every_finding_of_a_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Against a host given by --host that lacks members, the suite names them all."""
+    from serin_mock.state import Controller
+    from serin_mock.thread import MockThread
+
+    common, boundary = Controller.common, Controller.msg_boundary
+
+    def lacking_common(self: Controller) -> dict[str, object]:
+        doc = common(self)
+        device = doc["device"]
+        assert isinstance(device, dict)
+        device.pop("update")
+        device.pop("fw_version")
+        return doc
+
+    def lacking_boundary(self: Controller, phase: str) -> dict[str, object]:
+        msg = boundary(self, phase)
+        msg.pop("adm")
+        return msg
+
+    monkeypatch.setattr(Controller, "common", lacking_common)
+    monkeypatch.setattr(Controller, "msg_boundary", lacking_boundary)
+    mock = MockThread("single", heartbeat_s=0.5)
+    try:
+        host = mock.url.removeprefix("http://")
+        result = subprocess.run(
+            [sys.executable, "-m", "serin_conformance", "--host", host, "--heartbeat-timeout", "5"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        mock.stop()
+    assert result.returncode == 1
+    summary = result.stdout.split("Common API findings", 1)[1]
+    assert "common/device: lacks member 'fw_version'" in summary
+    assert "common/device: lacks member 'update'" in summary
+    assert "lacks member 'adm'" in summary
+    assert summary.count("lacks member 'update'") == 1
