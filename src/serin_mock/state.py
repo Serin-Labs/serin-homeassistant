@@ -18,20 +18,9 @@ from dataclasses import dataclass, field
 from .fixtures import JSON
 
 COMMON_VERSION = 1
-ZONE_KINDS = (
-    "power",
-    "mode",
-    "setpoint",
-    "setpoint_heat",
-    "setpoint_cool",
-    "fan",
-    "vane",
-    "hvane",
-    "filter_reset",
-)
+ZONE_KINDS = ("power", "mode", "setpoint", "setpoint_band", "fan", "vane", "hvane")
+UNIT_KINDS = ("filter_reset",)  # the unit route's only kind (owner ruling R3)
 REQUEST_ID = re.compile(r"^([0-9a-f]{16})-([0-9a-f]{8})-([0-9a-f]{16})$")
-SETPOINT_KINDS = {"setpoint": "target_temp", "setpoint_heat": "target_temp_heat",
-                  "setpoint_cool": "target_temp_cool"}  # fmt: skip
 SETTING_KEYS = {"power": "power", "mode": "mode", "fan": "fan", "vane": "vane", "hvane": "hvane"}
 STALE_AFTER_S = 600.0
 
@@ -103,12 +92,21 @@ class Issue:
     cleared_at_us: int | None = None
 
 
+Value = str | dict[str, float]
+
+
+def band_text(number: float) -> str:
+    """A setpoint as reading text (section 2)."""
+    return f"{number:.1f}"
+
+
 @dataclass
 class CommandRecord:
     request_id: str
-    zone_id: str
+    zone_id: str | None  # None for a unit command (10.8)
     kind: str
-    value: str
+    value: Value
+    unit: int | None = None
     pending: bool = True
     outcome: str | None = None
     ns_reason: str = "none"
@@ -118,11 +116,11 @@ class CommandRecord:
     ms: int = 0
 
     def result(self, replayed: bool = False) -> JSON:
-        return {
+        doc: JSON = {
             "request_id": self.request_id,
             "zone_id": self.zone_id,
             "kind": self.kind,
-            "value": self.value,
+            "value": copy.deepcopy(self.value),
             "outcome": self.outcome,
             "ns_reason": self.ns_reason,
             "confirmed": self.confirmed,
@@ -131,9 +129,23 @@ class CommandRecord:
             "ms": self.ms,
             "members": copy.deepcopy(self.members),
         }
+        if self.unit is not None:
+            doc["unit"] = self.unit
+        return doc
 
     def pending_doc(self) -> JSON:
-        return {"request_id": self.request_id, "zone_id": self.zone_id, "pending": True}
+        doc: JSON = {"request_id": self.request_id, "zone_id": self.zone_id, "pending": True}
+        if self.unit is not None:
+            doc["unit"] = self.unit
+        return doc
+
+    def same_request(self, zone_id: str | None, unit: int | None, kind: str, value: Value) -> bool:
+        """A repeat of this request (S29: a band compares its two numbers)."""
+        if (self.zone_id, self.unit, self.kind) != (zone_id, unit, kind):
+            return False
+        if isinstance(self.value, dict) and isinstance(value, dict):
+            return all(float(self.value[k]) == float(value[k]) for k in ("heat", "cool"))
+        return self.value == value
 
 
 class Subscriber:
@@ -258,20 +270,28 @@ class Controller:
     # ----- documents ------------------------------------------------------------
 
     def setpoint_range(self, element: JSON, mode: str | None) -> JSON | None:
-        ranges = element.get("ranges", {})
-        if element["kind"] != "setpoint":
-            mode = "auto"
-        rng = ranges.get(mode) if mode else None
+        rng = element.get("ranges", {}).get(mode) if mode else None
         if rng is None:
             return None
         return {"min": rng["min"], "max": rng["max"], "step": element["step"]}
 
-    def render_constraints(self, elements: list[JSON], mode: str | None) -> list[JSON]:
+    def filter_reset_available(self, unit: Unit) -> bool:
+        """7.5.4: only while the filter sign reading is current, valid and on."""
+        reading = unit.obs.get("filter_sign")
+        if reading is None or unit.reach != "reachable" or not is_on(reading.value):
+            return False
+        return time.monotonic() - reading.time <= STALE_AFTER_S
+
+    def render_constraints(
+        self, elements: list[JSON], mode: str | None, unit: Unit | None = None
+    ) -> list[JSON]:
         out = []
         for element in elements:
             e = copy.deepcopy(element)
-            if e["kind"] in SETPOINT_KINDS:
+            if e["kind"] == "setpoint":
                 e["range"] = self.setpoint_range(e, mode)
+            if e["kind"] == "filter_reset" and unit is not None:
+                e["available"] = self.filter_reset_available(unit)  # S12: no crev move
             out.append(e)
         return out
 
@@ -294,7 +314,7 @@ class Controller:
             if unit.cls == "O":
                 doc["name"] = unit.name or ""
             doc["constraints"] = self.render_constraints(
-                unit.constraints, mode_word(unit.value("mode"))
+                unit.constraints, mode_word(unit.value("mode")), unit
             )
             units.append(doc)
         zones = []
@@ -608,37 +628,51 @@ class Controller:
 
     # ----- commands -------------------------------------------------------------
 
-    def check_value(self, unit: Unit, kind: str, value: str) -> str:
+    def check_value(self, unit: Unit, kind: str, value: Value) -> str:
         """`none` when `unit` can take the value now, else the ns_reason."""
         element = unit.constraint(kind)
+        if kind == "filter_reset":
+            if element is None or not self.filter_reset_available(unit):
+                return "unsupported"  # S30, as serin-multi's command route
+            return "none" if value == "confirmed" else "bad_arg"
         if element is None or not element.get("available"):
             return "unsupported"
-        if kind in SETPOINT_KINDS:
+        if kind == "setpoint_band":
+            if not isinstance(value, dict):
+                return "bad_arg"
+            heat, cool = float(value["heat"]), float(value["cool"])
+            if heat > cool:
+                return "bad_arg"  # owner ruling R2
+            for side, number in (("heat", heat), ("cool", cool)):
+                if not on_grid(number, element.get(side), element["step"]):
+                    return "bad_arg"
+            return "none"
+        if not isinstance(value, str):
+            return "bad_arg"
+        if kind == "setpoint":
             try:
                 number = float(value)
             except ValueError:
                 return "bad_arg"
-            mode = "auto" if kind != "setpoint" else mode_word(unit.value("mode"))
+            mode = mode_word(unit.value("mode"))
             rng = element.get("ranges", {}).get(mode) if mode else None
             if rng is None:
-                return "bad_arg"  # S10: no setpoint in this mode
-            step = float(element["step"])
-            if not rng["min"] <= number <= rng["max"]:
+                # R6: a client never sends this; refusing it is the mock's choice.
                 return "bad_arg"
-            if abs(number / step - round(number / step)) > 1e-9:
-                return "bad_arg"
-            cool, heat = unit.value("target_temp_cool"), unit.value("target_temp_heat")
-            if kind == "setpoint_heat" and cool is not None and number > float(cool):
-                return "bad_arg"  # S11
-            if kind == "setpoint_cool" and heat is not None and number < float(heat):
-                return "bad_arg"  # S11
-            return "none"
+            return "none" if on_grid(number, rng, element["step"]) else "bad_arg"
         if value not in (element.get("enum") or []):
             return "bad_arg"
         return "none"
 
-    def admit(self, zone_id: str, request_id: str, kind: str, value: str) -> CommandRecord:
-        record = CommandRecord(request_id, zone_id, kind, value)
+    def admit(
+        self,
+        zone_id: str | None,
+        request_id: str,
+        kind: str,
+        value: Value,
+        unit: int | None = None,
+    ) -> CommandRecord:
+        record = CommandRecord(request_id, zone_id, kind, value, unit=unit)
         self.records[request_id] = record
         if len(self.records) > 64:
             del self.records[next(iter(self.records))]
@@ -654,7 +688,8 @@ class Controller:
         msg = record.result()
         msg.pop("members")
         msg["t"] = t
-        msg["unit"] = self.zones[record.zone_id].lead if record.zone_id in self.zones else 0
+        if record.unit is None:
+            msg["unit"] = self.zones[record.zone_id].lead if record.zone_id in self.zones else 0
         return msg
 
     async def run_command(self, record: CommandRecord) -> None:
@@ -663,15 +698,18 @@ class Controller:
         started = time.monotonic()
         try:
             await asyncio.sleep(self.command_delay_s)
-            zone = self.zones[record.zone_id]
             unconfirm = self.unconfirm_next
             self.unconfirm_next = False
             changes: list[tuple[int, str, str]] = []
             members: list[JSON] = []
-            for addr in zone.members:
+            if record.unit is not None:
+                targets, unit_command = [record.unit], True  # 10.8: one unit, never skipped
+            else:
+                targets, unit_command = self.zones[str(record.zone_id)].members, False
+            for addr in targets:
                 unit = self.units[addr]
                 element = unit.constraint(record.kind)
-                if element is None or not element.get("available"):
+                if not unit_command and (element is None or not element.get("available")):
                     members.append({"unit": addr, "outcome": "skipped", "reason": "unsupported"})
                     continue
                 if unit.reach != "reachable":
@@ -708,18 +746,32 @@ class Controller:
         finally:
             self.running = None
 
-    def effects(self, unit: Unit, kind: str, value: str) -> list[tuple[int, str, str]]:
+    def effects(self, unit: Unit, kind: str, value: Value) -> list[tuple[int, str, str]]:
+        if kind == "setpoint_band" and isinstance(value, dict):
+            return [
+                (unit.addr, "target_temp_heat", band_text(float(value["heat"]))),
+                (unit.addr, "target_temp_cool", band_text(float(value["cool"]))),
+            ]
+        if not isinstance(value, str):
+            return []
         if kind == "mode":
-            out = []
+            out: list[tuple[int, str, str]] = []
             if not is_on(unit.value("power")):
                 out.append((unit.addr, "power", "on"))  # S25: power on first
             out.append((unit.addr, "mode", value))
             return out
-        if kind in SETPOINT_KINDS:
-            return [(unit.addr, SETPOINT_KINDS[kind], value)]
+        if kind == "setpoint":
+            return [(unit.addr, "target_temp", value)]
         if kind in SETTING_KEYS:
             return [(unit.addr, SETTING_KEYS[kind], value)]
         if kind == "filter_reset":
             old = unit.value("filter_sign") or "off"
             return [(unit.addr, "filter_sign", "OFF" if old.isupper() else "off")]
         return []
+
+
+def on_grid(number: float, rng: JSON | None, step: float) -> bool:
+    """Inside `rng` and a multiple of `step`."""
+    if rng is None or not rng["min"] <= number <= rng["max"]:
+        return False
+    return abs(number / step - round(number / step)) <= 1e-9

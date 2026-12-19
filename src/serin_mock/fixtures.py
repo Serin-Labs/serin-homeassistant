@@ -74,7 +74,12 @@ def expand(raw: JSON) -> JSON:
         if "constraints" in zone:
             zone["constraints"] = resolve(zone["constraints"], f"zone {zone['id']}")
         else:
-            zone["constraints"] = copy.deepcopy(by_addr[members[0]]["constraints"])
+            # A zone never lists filter_reset: it is a unit command (owner ruling R3).
+            zone["constraints"] = [
+                copy.deepcopy(c)
+                for c in by_addr[members[0]]["constraints"]
+                if c["kind"] != "filter_reset"
+            ]
     for unit in units:
         zid = unit.get("zone_id")
         if zid is not None and zid not in {z["id"] for z in data["zones"]}:

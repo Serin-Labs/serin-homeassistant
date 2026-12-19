@@ -113,12 +113,12 @@ async def _closed(stream: Stream) -> int | None:
     return stream.close_code
 
 
-async def test_self_revocation_needs_a_bearer_token(hub: RunningMock) -> None:
+async def test_self_revocation_without_a_credential_is_401(hub: RunningMock) -> None:
     http = Http(hub)
-    assert await http.login(HUB_PASSWORD) == 200
-    status, _, _ = await http.call("DELETE", "/api/v1/token")
+    status, _, headers = await http.call("DELETE", "/api/v1/token")
     await http.close()
-    assert status == 401  # S5: a session cannot use it
+    assert status == 401
+    assert headers["WWW-Authenticate"] == "Bearer"
 
 
 async def test_password_change_revokes_tokens_and_streams(hub: RunningMock, hub_token: str) -> None:
@@ -162,3 +162,55 @@ async def test_token_store_is_full_at_eight(hub: RunningMock) -> None:
     await http.close()
     assert status == 507
     assert body["type"].endswith(":token-store-full")
+
+
+async def test_leftover_token_of_its_own_name_is_deleted_then_minted(
+    hub: RunningMock,
+) -> None:
+    """Owner ruling R4: on 409 delete exactly that name with the session, mint again."""
+    first = Http(hub)
+    assert await first.login(HUB_PASSWORD) == 200
+    old = await first.mint(name="ha-c0ffee00")
+    other = await first.mint(name="phone")
+    await first.close()
+    stream = await Stream(hub, old).open()
+    await stream.replay()
+
+    flow = Http(hub)
+    assert await flow.login(HUB_PASSWORD) == 200
+    status, body, _ = await flow.call(
+        "POST", "/api/v1/tokens", {"name": "ha-c0ffee00", "scopes": "read respond control"}
+    )
+    assert (status, body["type"].rsplit(":", 1)[1]) == (409, "token-name-in-use")
+    status, _, _ = await flow.call("DELETE", "/api/v1/tokens/ha-c0ffee00")
+    assert status == 204
+    new = await flow.mint(name="ha-c0ffee00")
+    status, body, _ = await flow.call("DELETE", "/api/v1/tokens/ha-c0ffee00x")
+    assert (status, body["type"].rsplit(":", 1)[1]) == (404, "no-such-token")
+    assert (await flow.call("POST", "/api/v1/auth/logout"))[0] == 204
+    await flow.close()
+
+    assert await asyncio.wait_for(_closed(stream), 3) == 4002
+    await stream.close()
+    for token, expected in ((old, 401), (new, 200), (other, 200)):
+        reader = Http(hub, token)
+        assert (await reader.call("GET", "/api/v1/common"))[0] == expected
+        await reader.close()
+
+
+async def test_deleting_a_token_by_name_needs_a_session(hub: RunningMock, hub_token: str) -> None:
+    http = Http(hub, hub_token)  # read respond control: no admin
+    status, body, _ = await http.call("DELETE", f"/api/v1/tokens/{'x'}")
+    await http.close()
+    assert status == 403
+    assert body["required_scope"] == "admin"
+
+
+async def test_self_revocation_with_a_session_is_403_token_required(hub: RunningMock) -> None:
+    http = Http(hub)
+    assert await http.login(HUB_PASSWORD) == 200
+    status, body, headers = await http.call("DELETE", "/api/v1/token")
+    await http.close()
+    assert status == 403
+    assert body["type"].endswith(":token-required")
+    assert "WWW-Authenticate" not in headers

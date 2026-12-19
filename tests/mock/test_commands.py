@@ -82,7 +82,7 @@ async def test_values_the_zone_cannot_take_are_refused_bad_arg(
         ("z4", "fan", "turbo"),  # not in the enum: never replaced by another value
         ("z4", "setpoint", "22.3"),  # off the 0.5 grid
         ("z4", "setpoint", "35.0"),  # outside cool's range
-        ("z16", "setpoint", "22.0"),  # fan mode takes no setpoint (S10)
+        ("z16", "setpoint", "22.0"),  # fan mode: unspecified (R6); the mock refuses it
         ("z6", "mode", "heat"),  # a cooling-only unit
     ]
     async with Session(hub, hub_token) as s:
@@ -116,7 +116,7 @@ async def test_mode_to_an_off_zone_powers_it_on_first(hub: RunningMock, hub_toke
 
 async def test_zone_members_skip_a_kind_they_lack(hub: RunningMock, hub_token: str) -> None:
     async with Session(hub, hub_token) as s:
-        _, _, request_id = await s.send("z1", "hvane", "stopped")
+        _, _, request_id = await s.send("z1", "hvane", "stopped")  # only unit 2 has hvane
         outcome = await s.outcome(request_id)
         assert (outcome["outcome"], outcome["confirmed"], outcome["targeted"]) == (
             "confirmed", 1, 1,
@@ -192,21 +192,137 @@ async def test_malformed_and_unknown(single: RunningMock) -> None:
     await http.close()
 
 
-async def test_dual_setpoints(single: RunningMock) -> None:
+async def post_band(s: Session, heat: object, cool: object) -> tuple[int, Any, str]:
+    request_id = rid(s.adm)
+    status, body, _ = await s.http.call(
+        "POST",
+        "/api/v1/zones/z1/commands",
+        {"request_id": request_id, "kind": "setpoint_band", "value": {"heat": heat, "cool": cool}},
+    )
+    return status, body, request_id
+
+
+async def test_setpoint_band_writes_both_in_one_command(single: RunningMock) -> None:
+    """Owner ruling R2: one command, one outcome, both readings."""
     async with Session(single, None) as s:
-        _, _, ok_id = await s.send("z1", "setpoint_heat", "21.0")
-        assert (await s.outcome(ok_id))["outcome"] == "confirmed"
-        _, _, crossing = await s.send("z1", "setpoint_heat", "25.0")  # above cool's 24.0
-        outcome = await s.outcome(crossing)
-        assert (outcome["outcome"], outcome["ns_reason"]) == ("not_sent", "bad_arg")
+        status, _, request_id = await post_band(s, 19.5, 25)
+        assert status == 202
+        outcome = await s.outcome(request_id)
+        assert (outcome["outcome"], outcome["value"]) == ("confirmed", {"heat": 19.5, "cool": 25})
+        heat = await s.stream.until(is_t("obs", key="target_temp_heat"))
+        cool = await s.stream.until(is_t("obs", key="target_temp_cool"))
+        assert (heat["value"], cool["value"]) == ("19.5", "25.0")
+        # S29: the same two numbers repeat the request; others reuse its id.
+        status, again, _ = await s.http.call(
+            "POST",
+            "/api/v1/zones/z1/commands",
+            {"request_id": request_id, "kind": "setpoint_band",
+             "value": {"heat": 19.5, "cool": 25.0}},
+        )  # fmt: skip
+        assert (status, again["replayed"]) == (200, True)
+        status, _, _ = await s.http.call(
+            "POST",
+            "/api/v1/zones/z1/commands",
+            {"request_id": request_id, "kind": "setpoint_band",
+             "value": {"heat": 20.0, "cool": 25.0}},
+        )  # fmt: skip
+        assert status == 422
 
 
-async def test_filter_reset_and_clearing_a_fault(hub: RunningMock, hub_token: str) -> None:
+async def test_setpoint_band_refusals(single: RunningMock) -> None:
+    async with Session(single, None) as s:
+        for heat, cool in ((25.0, 24.0), (20.2, 24.0), (8.0, 24.0), (20.0, 32.0)):
+            status, _, request_id = await post_band(s, heat, cool)
+            assert status == 202
+            outcome = await s.outcome(request_id)
+            assert (outcome["outcome"], outcome["ns_reason"]) == ("not_sent", "bad_arg"), (
+                heat,
+                cool,
+            )
+        _, _, equal = await post_band(s, 22.0, 22.0)  # heat equal to cool is accepted
+        assert (await s.outcome(equal))["outcome"] == "confirmed"
+        for value in ("20.0", {"heat": "20.0", "cool": 24.0}, {"heat": 20.0}, {"heat": True,
+                      "cool": 24.0}):  # fmt: skip
+            status, body, _ = await s.http.call(
+                "POST",
+                "/api/v1/zones/z1/commands",
+                {"request_id": rid(s.adm), "kind": "setpoint_band", "value": value},
+            )
+            assert status == 400, value
+            assert body["type"].endswith(":malformed-body")
+
+
+async def test_retired_kinds_are_unsupported(single: RunningMock) -> None:
+    async with Session(single, None) as s:
+        status, body, _ = await s.send("z1", "setpoint_heat", "21.0")
+        assert (status, body["ns_reason"]) == (200, "unsupported")
+
+
+async def unit_command(s: Session, addr: int, kind: str, value: str) -> tuple[int, Any, str]:
+    request_id = rid(s.adm)
+    status, body, _ = await s.http.call(
+        "POST",
+        f"/api/v1/units/{addr}/commands",
+        {"request_id": request_id, "kind": kind, "value": value},
+    )
+    return status, body, request_id
+
+
+async def test_filter_reset_is_a_unit_command(hub: RunningMock, hub_token: str) -> None:
+    """Owner ruling R3: the unit route, never a zone kind."""
     async with Session(hub, hub_token) as s:
-        _, _, request_id = await s.send("z4", "filter_reset", "confirmed")
-        assert (await s.outcome(request_id))["outcome"] == "confirmed"
+        _, common, _ = await s.http.call("GET", "/api/v1/common")
+        z4 = next(z for z in common["zones"] if z["id"] == "z4")
+        assert "filter_reset" not in {c["kind"] for c in z4["constraints"]}
+        u4 = next(u for u in common["units"] if u["addr"] == 4)
+        element = next(c for c in u4["constraints"] if c["kind"] == "filter_reset")
+        assert element["available"] is True  # unit 4's sign is lit
+        u1 = next(u for u in common["units"] if u["addr"] == 1)
+        assert (
+            next(c for c in u1["constraints"] if c["kind"] == "filter_reset")["available"] is False
+        )
+
+        status, body, _ = await s.send("z4", "filter_reset", "confirmed")
+        assert (status, body["ns_reason"]) == (200, "unsupported")  # not a zone kind
+
+        status, body, request_id = await unit_command(s, 4, "filter_reset", "confirmed")
+        assert status == 202
+        assert body == {"request_id": request_id, "zone_id": None, "unit": 4, "pending": True}
+        outcome = await s.outcome(request_id)
+        assert (outcome["t"], outcome["outcome"], outcome["zone_id"], outcome["unit"]) == (
+            "command", "confirmed", None, 4,
+        )  # fmt: skip
+        assert (outcome["targeted"], outcome["confirmed"]) == (1, 1)
         sign = await s.stream.until(is_t("obs", unit=4, key="filter_sign"))
         assert sign["value"].lower() == "off"
+        _, after, _ = await s.http.call("GET", "/api/v1/common")
+        assert after["common"]["crev"] == common["common"]["crev"]  # S12
+
+        # The sign is out now: the same reset is unsupported (S30).
+        _, _, again = await unit_command(s, 4, "filter_reset", "confirmed")
+        outcome = await s.outcome(again)
+        assert (outcome["t"], outcome["ns_reason"]) == ("refused", "unsupported")
+
+
+async def test_unit_route_refusals(hub: RunningMock, hub_token: str) -> None:
+    async with Session(hub, hub_token) as s:
+        await s.http.hook("obs", {"unit": 5, "key": "filter_sign", "value": "on"})
+        _, _, request_id = await unit_command(s, 5, "filter_reset", "confirmed")
+        assert (await s.outcome(request_id))["ns_reason"] in ("unreachable", "unsupported")
+        await s.http.hook("obs", {"unit": 1, "key": "filter_sign", "value": "on"})
+        _, _, bad = await unit_command(s, 1, "filter_reset", "yes")
+        assert (await s.outcome(bad))["ns_reason"] == "bad_arg"
+        status, body, other = await unit_command(s, 1, "power", "on")
+        assert (status, body["ns_reason"], body["unit"]) == (200, "unsupported", 1)
+        assert (await s.outcome(other))["t"] == "refused"  # S23, S30
+        for addr in (51, 99):  # an outdoor unit, no unit
+            status, body, _ = await unit_command(s, addr, "filter_reset", "confirmed")
+            assert status == 404
+            assert body["type"].endswith(":no-such-unit")
+
+
+async def test_clearing_a_fault(hub: RunningMock, hub_token: str) -> None:
+    async with Session(hub, hub_token) as s:
         # The fault on unit 7 has equipment identity 107 (S28).
         status, body, _ = await s.http.call(
             "POST", "/api/v1/conditions/unit_fault_recorded/107/clear"

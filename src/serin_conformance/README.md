@@ -24,7 +24,7 @@ runs the same tests.
 |---|---|---|
 | Discovery | `GET /api/v1/common` with no credential answers `200` (mode `none`) or `401` with `WWW-Authenticate: Bearer` (mode `token`) | 4.3 |
 | Discovery | the mDNS TXT record: every key, and `id`, `auth` and `common` agreeing with what the host serves. Needs `pip install zeroconf`; skipped with a reason for a host that has no record | 4.1 |
-| Static read | every member of `GET /api/v1/common`, zone and unit consistency, the constraint rules (the six kinds always listed, mode order, `auto` last, setpoint ranges on the grid, `range.step` equal to `step`) | 7 |
+| Static read | every member of `GET /api/v1/common`, zone and unit consistency, the constraint rules (the six kinds always listed, the one vocabulary of fan and vane words in its order, mode order, `setpoint_band` in place of the two retired kinds, no `filter_reset` on a zone, setpoint ranges on the grid, `range.step` equal to `step`) | 7 |
 | Version and mode | `common.version` at least 1; TXT `common`, `id` and `auth` equal to the document and the probe | 3, 5 |
 | Stream | the handshake echoes `serin.v1`; one fresh attach read to `replay_end` and the first heartbeat; replay order; every message's members; `n` with no gap; every unit and zone of the static document in the replay; readings' words and numbers; issue subjects; `crev` equal to the document's | 9, 8, 11 |
 | Commands, with `--commands` | one `power` command carrying the value the zone already reads; its `202`/`200` answer, its `command` or `refused` message within 25 s, and the read-back | 10 |

@@ -23,7 +23,7 @@
       {"kind": "fan", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["low", "mid_low", "mid_high", "high", "auto"]},
       {"kind": "vane", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["auto", "pos1", "pos2", "pos3", "pos4", "pos5", "swing"]},
       {"kind": "hvane", "available": false, "basis": "family-evidence-unsupported", "enum": null},
-      {"kind": "filter_reset", "available": true, "basis": "reported-filter-sign", "enum": ["confirmed"]}
+      {"kind": "filter_reset", "available": false, "basis": "reported-filter-sign", "enum": ["confirmed"]}
     ],
     "heat-pump-hvane": [
       {"kind": "power", "available": true, "basis": "verified-family-control-evidence", "enum": ["on", "off"]},
@@ -33,8 +33,8 @@
                   "heat": {"min": 17.0, "max": 28.0}, "auto": {"min": 19.0, "max": 28.0}}},
       {"kind": "fan", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["low", "mid_low", "mid_high", "high", "auto"]},
       {"kind": "vane", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["auto", "pos1", "pos2", "pos3", "pos4", "pos5", "swing"]},
-      {"kind": "hvane", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["swing", "stopped"]},
-      {"kind": "filter_reset", "available": true, "basis": "reported-filter-sign", "enum": ["confirmed"]}
+      {"kind": "hvane", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["stopped", "swing"]},
+      {"kind": "filter_reset", "available": false, "basis": "reported-filter-sign", "enum": ["confirmed"]}
     ],
     "cooling-only": [
       {"kind": "power", "available": true, "basis": "verified-family-control-evidence", "enum": ["on", "off"]},
@@ -44,7 +44,7 @@
       {"kind": "fan", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["low", "mid_low", "mid_high", "high", "auto"]},
       {"kind": "vane", "available": false, "basis": "family-evidence-unsupported", "enum": null},
       {"kind": "hvane", "available": false, "basis": "family-evidence-unsupported", "enum": null},
-      {"kind": "filter_reset", "available": true, "basis": "reported-filter-sign", "enum": ["confirmed"]}
+      {"kind": "filter_reset", "available": false, "basis": "reported-filter-sign", "enum": ["confirmed"]}
     ],
     "three-speed": [
       {"kind": "power", "available": true, "basis": "verified-family-control-evidence", "enum": ["on", "off"]},
@@ -55,7 +55,7 @@
       {"kind": "fan", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["low", "mid_high", "high"]},
       {"kind": "vane", "available": true, "basis": "verified-unit-capability-evidence", "enum": ["auto", "pos1", "pos2", "pos3", "pos4", "pos5"]},
       {"kind": "hvane", "available": false, "basis": "family-evidence-unsupported", "enum": null},
-      {"kind": "filter_reset", "available": true, "basis": "reported-filter-sign", "enum": ["confirmed"]}
+      {"kind": "filter_reset", "available": false, "basis": "reported-filter-sign", "enum": ["confirmed"]}
     ],
     "outdoor": []
   },

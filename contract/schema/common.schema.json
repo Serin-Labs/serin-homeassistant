@@ -77,7 +77,14 @@
             }
           }
         },
-        "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}}
+        "constraints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/constraint",
+            "not": {"properties": {"kind": {"const": "filter_reset"}}, "required": ["kind"]}
+          },
+          "description": "A zone never lists filter_reset (owner ruling R3)."
+        }
       }
     },
     "range": {
@@ -99,7 +106,7 @@
       },
       "allOf": [
         {
-          "if": {"properties": {"kind": {"enum": ["setpoint", "setpoint_heat", "setpoint_cool"]}}},
+          "if": {"properties": {"kind": {"const": "setpoint"}}},
           "then": {
             "required": ["unit", "step", "ranges"],
             "properties": {
@@ -131,10 +138,15 @@
           }
         },
         {
-          "if": {"properties": {"kind": {"enum": ["setpoint_heat", "setpoint_cool"]}}},
+          "if": {"properties": {"kind": {"const": "setpoint_band"}}},
           "then": {
+            "required": ["unit", "step", "heat", "cool"],
             "properties": {
-              "ranges": {"propertyNames": {"const": "auto"}}
+              "unit": {"const": "C"},
+              "step": {"enum": [0.5, 1.0]},
+              "enum": {"type": "null"},
+              "heat": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/range"}]},
+              "cool": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/range"}]}
             }
           }
         },
@@ -156,6 +168,43 @@
           "then": {
             "properties": {
               "enum": {"items": {"enum": ["cool", "heat", "dry", "fan", "auto"]}, "uniqueItems": true}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "fan"}, "available": {"const": true}}},
+          "then": {
+            "properties": {
+              "enum": {
+                "items": {"enum": ["quiet", "low", "mid_low", "mid_high", "high", "auto"]},
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "vane"}, "available": {"const": true}}},
+          "then": {
+            "properties": {
+              "enum": {
+                "items": {"enum": ["auto", "pos1", "pos2", "pos3", "pos4", "pos5", "swing"]},
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "hvane"}, "available": {"const": true}}},
+          "then": {
+            "properties": {
+              "enum": {
+                "items": {
+                  "enum": [
+                    "stopped", "far_left", "left", "center", "right", "far_right", "split", "swing"
+                  ]
+                },
+                "uniqueItems": true
+              }
             }
           }
         },

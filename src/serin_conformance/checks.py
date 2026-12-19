@@ -32,6 +32,13 @@ NS_REASON = {
 UPDATE_STATES = {"unknown", "current", "available"}
 MODES = ("cool", "heat", "dry", "fan", "auto")
 ALWAYS_KINDS = ("power", "mode", "setpoint", "fan", "vane", "hvane")
+# One vocabulary, in order (owner ruling R1, contract 7.5).
+WORDS = {
+    "fan": ("quiet", "low", "mid_low", "mid_high", "high", "auto"),
+    "vane": ("auto", "pos1", "pos2", "pos3", "pos4", "pos5", "swing"),
+    "hvane": ("stopped", "far_left", "left", "center", "right", "far_right", "split", "swing"),
+}
+RETIRED_KINDS = ("setpoint_heat", "setpoint_cool")  # replaced by setpoint_band (R2)
 NUMBER = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 NUMERIC_KEYS = {
     "target_temp", "target_temp_heat", "target_temp_cool", "intake_temp", "ambient_temp",
@@ -58,6 +65,9 @@ def schema_findings(name: str, document: Any, where: str) -> list[str]:
         if err.validator == "required":
             missing = err.message.split("'")[1] if "'" in err.message else err.message
             out.append(f"{at}: lacks member '{missing}'")
+        elif err.validator == "not" and isinstance(err.instance, dict):
+            # The one `not` in the schemas: a zone listing filter_reset (R3).
+            out.append(f"{at}: kind {err.instance.get('kind')!r} is not allowed here")
         else:
             out.append(f"{at}: {err.message}")
     return out
@@ -73,42 +83,65 @@ def check_constraints(constraints: list[JSON], where: str) -> list[str]:
     for kind in ALWAYS_KINDS:
         if kind not in kinds:
             out.append(f"{where}: lacks a '{kind}' constraint element (available or not)")
-    for heat_cool in (("setpoint_heat", "setpoint_cool"), ("setpoint_cool", "setpoint_heat")):
-        if heat_cool[0] in kinds and heat_cool[1] not in kinds:
-            out.append(f"{where}: has '{heat_cool[0]}' without '{heat_cool[1]}'")
+    for kind in RETIRED_KINDS:
+        if kind in kinds:
+            out.append(f"{where}: lists '{kind}'; version 1 uses 'setpoint_band' (7.5.2)")
     mode = kinds.get("mode")
     modes = mode.get("enum") if mode and mode.get("available") else None
     if isinstance(modes, list) and [m for m in MODES if m in modes] != modes:
         out.append(f"{where}: mode enum {modes} is not in the order cool, heat, dry, fan, auto")
-    fan = kinds.get("fan")
-    if fan and fan.get("available") and isinstance(fan.get("enum"), list):
-        words = fan["enum"]
-        if "auto" in words and words[-1] != "auto":
-            out.append(f"{where}: fan enum {words} does not end with 'auto'")
-    for kind in ("setpoint", "setpoint_heat", "setpoint_cool"):
+    for kind, vocabulary in WORDS.items():
         element = kinds.get(kind)
-        if not element or not isinstance(element.get("ranges"), dict):
+        words = element.get("enum") if element and element.get("available") else None
+        if not isinstance(words, list):
             continue
+        # Words outside the vocabulary are reported by the schema.
+        known = [w for w in words if w in vocabulary]
+        if [w for w in vocabulary if w in known] != known:
+            out.append(f"{where}: {kind} enum {words} is not in the order {', '.join(vocabulary)}")
+    band = kinds.get("setpoint_band")
+    if band:
+        step = band.get("step")
+        for side in ("heat", "cool"):
+            rng = band.get(side)
+            if isinstance(rng, dict):
+                out += range_findings(rng, step, f"{where}/setpoint_band", side)
+        heat_min = (band.get("heat") or {}).get("min")
+        cool_max = (band.get("cool") or {}).get("max")
+        if (
+            isinstance(heat_min, int | float)
+            and isinstance(cool_max, int | float)
+            and heat_min > cool_max
+        ):
+            out.append(f"{where}/setpoint_band: no heat value is at or below a cool value")
+        if isinstance(modes, list) and "auto" not in modes:
+            out.append(f"{where}/setpoint_band: listed while the mode enum has no 'auto'")
+    element = kinds.get("setpoint")
+    if element and isinstance(element.get("ranges"), dict):
         step = element.get("step")
         for mode_key, rng in element["ranges"].items():
-            if not isinstance(rng, dict):
-                continue
-            lo, hi = rng.get("min"), rng.get("max")
-            if isinstance(lo, int | float) and isinstance(hi, int | float):
-                if lo > hi:
-                    out.append(f"{where}/{kind}: ranges.{mode_key} min {lo} above max {hi}")
-                if isinstance(step, int | float) and step > 0:
-                    for bound in (lo, hi):
-                        if abs(bound / step - round(bound / step)) > 1e-9:
-                            out.append(
-                                f"{where}/{kind}: ranges.{mode_key} bound {bound} is off the "
-                                f"{step} grid"
-                            )
-            if kind == "setpoint" and isinstance(modes, list) and mode_key not in modes:
+            if isinstance(rng, dict):
+                out += range_findings(rng, step, f"{where}/setpoint", f"ranges.{mode_key}")
+            if isinstance(modes, list) and mode_key not in modes:
                 out.append(f"{where}/setpoint: ranges has '{mode_key}', not in the mode enum")
         rng = element.get("range")
         if isinstance(rng, dict) and rng.get("step") != step:
-            out.append(f"{where}/{kind}: range.step {rng.get('step')} differs from step {step}")
+            out.append(f"{where}/setpoint: range.step {rng.get('step')} differs from step {step}")
+    return out
+
+
+def range_findings(rng: JSON, step: Any, where: str, name: str) -> list[str]:
+    """`min` not above `max`, both on the setpoint grid."""
+    out: list[str] = []
+    lo, hi = rng.get("min"), rng.get("max")
+    if not (isinstance(lo, int | float) and isinstance(hi, int | float)):
+        return out
+    if lo > hi:
+        out.append(f"{where}: {name} min {lo} above max {hi}")
+    if isinstance(step, int | float) and step > 0:
+        for bound in (lo, hi):
+            if abs(bound / step - round(bound / step)) > 1e-9:
+                out.append(f"{where}: {name} bound {bound} is off the {step} grid")
     return out
 
 
@@ -310,7 +343,7 @@ def check_capture(messages: list[JSON], replay_end: int | None, common: Any) -> 
     return out
 
 
-def check_outcome(msg: JSON, request_id: str, kind: str, value: str) -> list[str]:
+def check_outcome(msg: JSON, request_id: str, kind: str, value: Any) -> list[str]:
     where = f"stream {msg.get('t')} {request_id}"
     out = schema_findings("stream", msg, where)
     if msg.get("kind") != kind or msg.get("value") != value:

@@ -42,7 +42,8 @@ mypy
 pytest
 ```
 
-These are the steps of `.github/workflows/ci.yml`. `pytest` includes a run
+These are the steps of `.github/workflows/ci.yml`, which runs them on every
+pull request and every push to `main`. `pytest` includes a run
 of the conformance suite against four mocks (the two fixtures, each in mode
 `token` and mode `none`), with the command check on.
 

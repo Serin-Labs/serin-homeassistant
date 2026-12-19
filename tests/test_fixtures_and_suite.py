@@ -78,9 +78,10 @@ def test_single_fixture_is_a_cn105_shape() -> None:
     [unit] = single["units"]
     assert (unit["addr"], unit["zone_id"]) == (1, "z1")
     kinds = {c["kind"]: c for c in unit["constraints"]}
-    assert "setpoint_heat" in kinds
-    assert "setpoint_cool" in kinds
-    assert kinds["hvane"]["enum"][:5] == ["ll", "l", "c", "r", "rr"]
+    assert "setpoint_band" in kinds
+    assert "setpoint_heat" not in kinds
+    assert kinds["fan"]["enum"] == ["quiet", "low", "mid_low", "mid_high", "high", "auto"]
+    assert kinds["hvane"]["enum"][:5] == ["far_left", "left", "center", "right", "far_right"]
     assert {"ambient_temp", "compressor_hz"} <= set(unit["obs"])
 
 
@@ -117,9 +118,16 @@ def test_checks_find_constraint_rule_breaks() -> None:
     fan = next(c for c in constraints if c["kind"] == "fan")
     fan["enum"] = ["auto", "quiet", "1"]
     constraints[:] = [c for c in constraints if c["kind"] != "vane"]
+    constraints.append({"kind": "filter_reset", "available": True, "basis": "x",
+                        "enum": ["confirmed"]})  # fmt: skip
+    constraints.append({"kind": "setpoint_heat", "available": True, "basis": "x", "enum": None,
+                        "unit": "C", "step": 0.5, "ranges": {}})  # fmt: skip
     findings = check_common(broken)
-    assert any("does not end with 'auto'" in f for f in findings)
+    assert any("fan enum ['auto', 'quiet', '1'] is not in the order" in f for f in findings)
+    assert any("'1' is not one of" in f for f in findings)
     assert any("lacks a 'vane' constraint" in f for f in findings)
+    assert any("kind 'filter_reset' is not allowed here" in f for f in findings)
+    assert any("lists 'setpoint_heat'" in f for f in findings)
 
 
 def test_checks_find_order_gap_and_subject_errors() -> None:

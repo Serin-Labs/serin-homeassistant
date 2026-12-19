@@ -1,5 +1,5 @@
 {
-  "_about": "An invented one-unit controller as a CN105 firmware would present it, mode none. Every identifier and name is made up. Format: fixtures/README.md.",
+  "_about": "An invented one-unit controller as a CN105 firmware would present it, mode none, with its fan and vane words mapped onto the Common API's. Every identifier and name is made up. Format: fixtures/README.md.",
   "shape": "single",
   "auth": "none",
   "password": null,
@@ -20,13 +20,11 @@
       {"kind": "setpoint", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
        "ranges": {"cool": {"min": 16.0, "max": 31.0}, "dry": {"min": 16.0, "max": 31.0},
                   "heat": {"min": 10.0, "max": 31.0}, "auto": {"min": 16.0, "max": 31.0}}},
-      {"kind": "setpoint_heat", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
-       "ranges": {"auto": {"min": 10.0, "max": 28.0}}},
-      {"kind": "setpoint_cool", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
-       "ranges": {"auto": {"min": 18.0, "max": 31.0}}},
-      {"kind": "fan", "available": true, "basis": "verified-family-control-evidence", "enum": ["quiet", "1", "2", "3", "4", "auto"]},
-      {"kind": "vane", "available": true, "basis": "owner-configured", "enum": ["auto", "1", "2", "3", "4", "5", "swing"]},
-      {"kind": "hvane", "available": true, "basis": "owner-configured", "enum": ["ll", "l", "c", "r", "rr", "split", "swing"]}
+      {"kind": "setpoint_band", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
+       "heat": {"min": 10.0, "max": 28.0}, "cool": {"min": 18.0, "max": 31.0}},
+      {"kind": "fan", "available": true, "basis": "verified-family-control-evidence", "enum": ["quiet", "low", "mid_low", "mid_high", "high", "auto"]},
+      {"kind": "vane", "available": true, "basis": "owner-configured", "enum": ["auto", "pos1", "pos2", "pos3", "pos4", "pos5", "swing"]},
+      {"kind": "hvane", "available": true, "basis": "owner-configured", "enum": ["far_left", "left", "center", "right", "far_right", "split", "swing"]}
     ]
   },
   "zones": [
@@ -35,7 +33,7 @@
   "units": [
     {"addr": 1, "cls": "I", "model": null, "zone_id": "z1", "constraints": "cn105",
      "obs": {"power": "on", "mode": "auto", "target_temp": "22.0", "target_temp_heat": "20.0", "target_temp_cool": "24.0",
-             "fan": "auto", "vane": "auto", "hvane": "c", "intake_temp": "21.5", "operation_on": "on", "fault": "",
+             "fan": "auto", "vane": "auto", "hvane": "center", "intake_temp": "21.5", "operation_on": "on", "fault": "",
              "ambient_temp": "7.0", "compressor_hz": "28", "power_w": "450", "energy_kwh": "123.4"},
      "climate_action": "heating"}
   ],

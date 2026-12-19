@@ -18,7 +18,7 @@ from aiohttp import WSMsgType, web
 
 from .auth import MAX_TOKENS, TOKEN_NAME, Auth, Principal, parse_scopes
 from .fixtures import JSON, load_fixture
-from .state import REQUEST_ID, ZONE_KINDS, Controller, Subscriber
+from .state import REQUEST_ID, UNIT_KINDS, ZONE_KINDS, Controller, Subscriber, Value
 
 PROBLEM_NS = "tag:serin-mock.invalid,2026:serin"
 IANA_CAPACITY = "https://iana.org/assignments/http-problem-types#temporary-reduced-capacity"
@@ -114,11 +114,13 @@ class MockServer:
         r.add_get(STREAM, self.stream)
         r.add_post("/api/v1/zones/{zone_id}/commands", self.post_command)
         r.add_get("/api/v1/zones/{zone_id}/commands/{request_id}", self.get_command)
+        r.add_post("/api/v1/units/{addr}/commands", self.post_unit_command)
         r.add_post("/api/v1/conditions/{def}/{subject}/clear", self.clear_issue)
         if self.mode == "token":
             r.add_post("/api/v1/auth/login", self.login)
             r.add_post("/api/v1/tokens", self.mint_token)
             r.add_post("/api/v1/auth/logout", self.logout)
+            r.add_delete("/api/v1/tokens/{name}", self.delete_token)
             r.add_delete("/api/v1/token", self.revoke_own_token)
         r.add_get("/_mock/txt", self.hook_txt)
         r.add_get("/_mock/stats", self.hook_stats)
@@ -223,39 +225,103 @@ class MockServer:
             return None
         return body
 
-    async def post_command(self, request: web.Request) -> web.Response:
-        who = self.require(request, "control")
-        if isinstance(who, web.Response):
-            return who
-        c = self.controller
-        body = await self.read_body(request, ("request_id", "kind", "value"))
-        if body is None:
+    async def command_body(self, request: web.Request) -> JSON | web.Response:
+        """The three members of 10.1, checked; a Problem when malformed."""
+        try:
+            body = json.loads(await request.read() or b"null")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or set(body) != {"request_id", "kind", "value"}:
             return problem(400, "malformed-body", "Body must be request_id, kind and value")
         rid, kind, value = body["request_id"], body["kind"], body["value"]
-        match = REQUEST_ID.match(rid)
-        if not match or not kind or not value or len(kind) > 39 or len(value) > 39:
-            return problem(400, None, "Malformed request id, kind or value")
-        zone_id = request.match_info["zone_id"]
-        if zone_id not in c.zones:
-            return problem(404, "no-such-zone", "No such zone", zone=zone_id)
+        if not isinstance(rid, str) or not isinstance(kind, str) or not kind or len(kind) > 39:
+            return problem(400, "malformed-body", "Malformed request id or kind")
+        if kind == "setpoint_band":
+            # S29: exactly heat and cool, each a JSON number.
+            if (
+                not isinstance(value, dict)
+                or set(value) != {"heat", "cool"}
+                or not all(
+                    isinstance(v, int | float) and not isinstance(v, bool) for v in value.values()
+                )
+            ):
+                return problem(400, "malformed-body", "setpoint_band takes {heat, cool} numbers")
+        elif not isinstance(value, str) or not value or len(value) > 39:
+            return problem(400, "malformed-body", "Malformed value")
+        if not REQUEST_ID.match(rid):
+            return problem(400, None, "Malformed request id")
+        return body
+
+    def admission(
+        self, rid: str, zone_id: str | None, unit: int | None, kind: str, value: Value
+    ) -> web.Response | None:
+        """Checks shared by both command routes (10.4); None when admissible."""
+        c = self.controller
         if c.restarting:
             return problem(409, "device-restarting", "The controller is restarting",
                            request_id=rid)  # fmt: skip
         record = c.records.get(rid)
         if record is not None:
-            if (record.zone_id, record.kind, record.value) != (zone_id, kind, value):
+            if not record.same_request(zone_id, unit, kind, value):
                 return problem(422, "request-id-reused", "Request id already used")
             if record.pending:
                 return ok(record.pending_doc(), status=202)
             return ok(record.result(replayed=True))
+        match = REQUEST_ID.match(rid)
+        assert match is not None
         nonce, generation = match.group(1), int(match.group(2), 16)
         if nonce != c.boot_nonce or generation != c.generation:
             return problem(409, "stale-request-id", "Request id is no longer admissible")
         if c.running is not None:
             return problem(409, "command-busy", "Another command is running", request_id=rid)
+        return None
+
+    async def post_command(self, request: web.Request) -> web.Response:
+        who = self.require(request, "control")
+        if isinstance(who, web.Response):
+            return who
+        c = self.controller
+        body = await self.command_body(request)
+        if isinstance(body, web.Response):
+            return body
+        rid, kind, value = body["request_id"], body["kind"], body["value"]
+        zone_id = request.match_info["zone_id"]
+        if zone_id not in c.zones:
+            return problem(404, "no-such-zone", "No such zone", zone=zone_id)
+        answer = self.admission(rid, zone_id, None, kind, value)
+        if answer is not None:
+            return answer
         record = c.admit(zone_id, rid, kind, value)
         if kind not in ZONE_KINDS:
             c.refuse_at_once(record, "unsupported")
+            return ok(record.result())
+        self.spawn(c.run_command(record))
+        return ok(record.pending_doc(), status=202)
+
+    async def post_unit_command(self, request: web.Request) -> web.Response:
+        """10.8: the filter reset, the route's only kind."""
+        who = self.require(request, "control")
+        if isinstance(who, web.Response):
+            return who
+        c = self.controller
+        body = await self.command_body(request)
+        if isinstance(body, web.Response):
+            return body
+        rid, kind, value = body["request_id"], body["kind"], body["value"]
+        try:
+            addr = int(request.match_info["addr"])
+        except ValueError:
+            return problem(400, None, "Malformed unit address")
+        unit = c.units.get(addr)
+        if unit is None or unit.cls != "I":
+            return problem(404, "no-such-unit", "No such indoor unit", unit=addr)
+        answer = self.admission(rid, None, addr, kind, value)
+        if answer is not None:
+            return answer
+        record = c.admit(None, rid, kind, value, unit=addr)
+        if kind not in UNIT_KINDS:
+            record.targeted = 1
+            c.refuse_at_once(record, "unsupported")  # S30
             return ok(record.result())
         self.spawn(c.run_command(record))
         return ok(record.pending_doc(), status=202)
@@ -396,9 +462,22 @@ class MockServer:
         self.controller.revoke_subscribers(lambda cred: cred == f"session:{who.sid}")
         return web.Response(status=204)
 
+    async def delete_token(self, request: web.Request) -> web.Response:
+        """DELETE /api/v1/tokens/{name}: the flow's own leftover token (R4)."""
+        who = self.require(request, "admin")
+        if isinstance(who, web.Response):
+            return who
+        name = request.match_info["name"]
+        if name not in self.auth.tokens:
+            return problem(404, "no-such-token", "Unknown token")
+        self.revoke_token(name)
+        return web.Response(status=204)
+
     async def revoke_own_token(self, request: web.Request) -> web.Response:
-        # S5: only a bearer token; a session cookie does not count.
+        # S5: only a bearer token; a session alone is 403 token-required.
         if "Authorization" not in request.headers:
+            if self.auth.session(request.cookies.get("serin_sid")) is not None:
+                return problem(403, "token-required", "This route revokes only a token")
             return problem(401, "authentication-required", "A bearer token is required")
         who = self.principal(request)
         if who is None or who.token is None:

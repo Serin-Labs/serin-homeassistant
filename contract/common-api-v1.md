@@ -13,7 +13,9 @@ the schema is a bug.
 
 **Status:** version 1, draft. Points marked **Settled here** were left open
 by the design this document makes concrete and were decided while writing
-it. Appendix A lists all of them. They stand until the owner rules on them.
+it; Appendix A lists them. Points marked **Owner ruling** were decided by the
+owner on 2026-12-19; Appendix C lists them. Appendix D lists the questions
+not ruled yet.
 
 ## Contents
 
@@ -32,6 +34,8 @@ it. Appendix A lists all of them. They stand until the owner rules on them.
 13. [Conformance](#13-conformance)
 - [Appendix A: points settled here](#appendix-a-points-settled-here)
 - [Appendix B: problem types](#appendix-b-problem-types)
+- [Appendix C: owner rulings](#appendix-c-owner-rulings)
+- [Appendix D: not ruled yet](#appendix-d-not-ruled-yet)
 
 ## 1. Words
 
@@ -73,7 +77,9 @@ integers: `_us` members are microseconds, `_ms` members are milliseconds,
 `_s` members are seconds.
 
 **Numbers as text.** A reading's value (section 8) and a command's value
-(section 10) are JSON strings, never JSON numbers. A numeric one is a
+(section 10) are JSON strings, never JSON numbers. The one exception is the
+value of a `setpoint_band` command, a JSON object of two JSON numbers
+(10.3). A numeric one is a
 decimal with `.` as the separator, an optional leading `-`, and no exponent
 and no unit: `"22.5"`, `"-3.00"`, `"48"`. A client parses it as a decimal
 number and does not depend on the count of decimal places. **Settled here
@@ -266,9 +272,14 @@ controller. It never stores the password.
    `ha-` and the first 8 hex digits of its instance identifier.
    - `201`: `{"name","scopes","created_us","created_epoch","value","shown_once":true}`.
      `value` is the token. It is shown this once.
-   - `409`, type `token-name-in-use`: a token with this name exists, from an
-     earlier setup. Tell the user to delete it in the controller's settings,
-     then try again.
+   - `409`, type `token-name-in-use`: a token with this name exists, left
+     by an earlier setup of the same client. **Owner ruling (R4):**
+     `DELETE /api/v1/tokens/<that name>` with the same cookie and
+     `X-Serin-CSRF`, then send step 3 once more. The delete answers `204`,
+     or `404` type `no-such-token` when the token went away meanwhile; both
+     go on to the second mint. A stream that token held closes `4002`. The
+     client deletes no token of any other name. A second `409` is an error
+     shown to the user.
    - `507`, type `token-store-full`: the controller holds as many tokens as
      it can (eight on serin-multi). Tell the user to delete one.
 4. `POST /api/v1/auth/logout` with the cookie and `X-Serin-CSRF`. `204`. A
@@ -293,12 +304,13 @@ token that presents it, at any scope. A client calls it when the user
 removes it, so the token does not keep one of the controller's token
 places.
 
-**Settled here (S5).**
+**Settled here (S5)**, with the design's `403` for a session:
 
 - No body. `204` with no body when the token was revoked.
-- `401` with `WWW-Authenticate: Bearer` when the request carries no bearer
-  token, or one the controller does not hold. A session cookie does not
-  count: this route revokes only a token.
+- `401` with `WWW-Authenticate: Bearer` when the request carries no
+  credential, or a bearer token the controller does not hold.
+- `403`, type `token-required`, when the request carries a browser session
+  and no bearer token: this route revokes only a token.
 - A stream the token holds closes `4002` within about one second, as for
   any revocation.
 - In mode `none` the route does not exist (`404`), and a client does not
@@ -322,13 +334,17 @@ API uses only these.
 | `GET` | `/api/v1/stream` (WebSocket) | `read` | 9 |
 | `POST` | `/api/v1/zones/{zone_id}/commands` | `control` | 10 |
 | `GET` | `/api/v1/zones/{zone_id}/commands/{request_id}` | `read` | 10.7 |
+| `POST` | `/api/v1/units/{addr}/commands` | `control` | 10.8 |
 | `POST` | `/api/v1/conditions/{def}/{subject}/clear` | `respond` | 11.3 |
 | `POST` | `/api/v1/auth/login` | none | 5.2 |
 | `POST` | `/api/v1/tokens` | session | 5.2 |
 | `POST` | `/api/v1/auth/logout` | session | 5.2 |
+| `DELETE` | `/api/v1/tokens/{name}` | session | 5.2, step 3 |
 | `DELETE` | `/api/v1/token` | any token | 5.4 |
 
-The last four exist only in mode `token`.
+The last five exist only in mode `token`. A session holds every scope; on
+serin-multi `DELETE /api/v1/tokens/{name}` needs `admin`, which a token of
+this API does not hold.
 
 ## 7. The static read: `GET /api/v1/common`
 
@@ -392,7 +408,7 @@ string when the state is `available` and `null` otherwise.
 | `cls` | string | req | `"I"` (indoor), `"O"` (outdoor) or `""` (class not known yet) |
 | `model` | string or null | req | the unit's model as the controller knows it; `null` when not known |
 | `zone_id` | string or null | req | the zone the unit belongs to; `null` for an outdoor unit or a unit in no zone |
-| `constraints` | array | req on `I`, opt otherwise | one constraint per command kind (7.5) |
+| `constraints` | array | req on `I`, opt otherwise | one constraint per command kind (7.5), and `filter_reset` where the unit has a filter sign |
 | `name` | string | opt | an outdoor unit's name set by the owner; `""` when not named |
 
 **Settled here (S8).**
@@ -434,7 +450,7 @@ One element per command kind:
 | `kind` | string | req | the command kind |
 | `available` | boolean | req | whether a command of this kind can be sent now |
 | `basis` | string | req | why: a word for people and logs. A client does not branch on it |
-| `enum` | array of strings, or null | req | the values a command may carry, in the order of the table below; `null` for the setpoint kinds and for an unavailable kind |
+| `enum` | array of strings, or null | req | the values a command may carry, in the order of the table below; `null` for `setpoint`, `setpoint_band` and an unavailable kind |
 
 A client offers a kind when `available` is `true`. It offers only the words
 in `enum`. It ignores an element whose `kind` it does not know: a controller
@@ -445,17 +461,18 @@ may list kinds outside the Common API.
 | `power` | `on`, `off` | |
 | `mode` | a subset of `cool`, `heat`, `dry`, `fan`, `auto`, in that order | the modes the unit or zone can be set to |
 | `setpoint` | `null` | `unit`, `step`, `range`, `ranges`: 7.5.1 |
-| `setpoint_heat`, `setpoint_cool` | `null` | the two setpoints in `auto`; present only where offered: 7.5.2 |
-| `fan` | the fan speeds from lowest to highest, then `auto` when offered | the words are the firmware's (7.5.3) |
-| `vane` | the vertical vane's words | `auto`, then positions from top to bottom, then `swing` when offered |
-| `hvane` | the horizontal vane's words | positions from left to right, then `split` and `swing` when offered; or `swing`, `stopped` |
-| `filter_reset` | `confirmed` | present only where a unit of the zone has a filter sign |
+| `setpoint_band` | `null` | the two setpoints in `auto`, written together; present only where offered: 7.5.2 |
+| `fan` | a subset of `quiet`, `low`, `mid_low`, `mid_high`, `high`, `auto`, in that order | 7.5.3 |
+| `vane` | a subset of `auto`, `pos1`, `pos2`, `pos3`, `pos4`, `pos5`, `swing`, in that order | `pos1` is the highest position. 7.5.3 |
+| `hvane` | a subset of `stopped`, `far_left`, `left`, `center`, `right`, `far_right`, `split`, `swing`, in that order | 7.5.3 |
+| `filter_reset` | `confirmed` | on a unit object only, never on a zone: 7.5.4 |
 
 **Settled here (S9).** The elements for `power`, `mode`, `setpoint`,
 `fan`, `vane` and `hvane` are always listed on a zone and on an indoor
-unit, with `available` `false` where the kind is not offered;
-`setpoint_heat`, `setpoint_cool` and `filter_reset` are listed only where
-offered. `basis` words in use: serin-multi's own (for example
+unit, with `available` `false` where the kind is not offered.
+`setpoint_band` is listed only where offered. `filter_reset` is listed only
+on an indoor unit that has a filter sign, and never on a zone (owner
+ruling R3). `basis` words in use: serin-multi's own (for example
 `reported-heat-type`, `verified-unit-capability-evidence`,
 `family-evidence-unsupported`, `capability-unknown`), and
 `owner-configured` for a list a person set in the controller's settings
@@ -488,9 +505,12 @@ shows no text from `basis`.
   knows the grid.
 - `ranges` has a key for each mode in the `mode` constraint's `enum` in
   which the controller accepts a setpoint, from `cool`, `heat`, `dry` and
-  `auto`. `fan` has no key: a client does not offer a setpoint in `fan`,
-  and a controller answers a setpoint command in a mode without a key as
-  `not_sent` with `bad_arg`.
+  `auto`. `fan` has no key.
+- **Owner ruling (R6).** A client never sends a setpoint while the mode is
+  `fan`, nor in a mode whose range is `null`. A controller's answer to one
+  is not specified: serin-multi admits it today. (The mock in this
+  repository refuses it as `not_sent` with `bad_arg`; that is the mock's
+  choice, not a rule.)
 - A client reads limits only from `ranges`, for the mode it is about to
   use, and never from `range`, which follows the mode at the moment the
   document was made.
@@ -498,30 +518,70 @@ shows no text from `basis`.
   setpoint can be sent in one mode is whether `ranges[mode]` is not `null`.
 - A setpoint value is on the grid: a multiple of `step`.
 
-#### 7.5.2 `setpoint_heat` and `setpoint_cool`
+#### 7.5.2 `setpoint_band`
 
-Present only where the unit takes two setpoints in `auto` (a heating
-threshold and a cooling threshold). Each has the members of `setpoint`,
-with `ranges` holding only the key `auto`.
+**Owner ruling (R2).** Present only where the unit takes two setpoints in
+`auto`, a heating threshold and a cooling threshold. One command writes both
+and has one outcome. It replaces the design's `setpoint_heat` and
+`setpoint_cool` kinds, which a controller does not list.
 
-**Settled here (S11).**
+```json
+{"kind": "setpoint_band", "available": true, "basis": "unit-reported-range", "enum": null,
+ "unit": "C", "step": 0.5,
+ "heat": {"min": 10.0, "max": 28.0},
+ "cool": {"min": 18.0, "max": 31.0}}
+```
 
-- `setpoint_heat` is at most `setpoint_cool`. A command that would put the
-  heating threshold above the cooling one, or the reverse, is `not_sent`
-  with `bad_arg`.
-- To set both, a client sends first the one that widens the band, waits
-  for its outcome, then sends the other.
-- `target_temp` (section 8) is still sent while two setpoints are in use.
-  A client in `auto` with these two kinds offered uses
-  `target_temp_heat` and `target_temp_cool`.
+| Member | Type | | Meaning |
+|---|---|---|---|
+| `unit` | string | req | `"C"` |
+| `step` | number | req | the grid of both setpoints |
+| `heat` | object or null | req | `{"min","max"}`: the range of the heating threshold, `null` when not known |
+| `cool` | object or null | req | `{"min","max"}`: the range of the cooling threshold, `null` when not known |
+
+**Settled here (S11):** the element's shape above, with the two ranges
+named `heat` and `cool` rather than put in `ranges`, whose keys are modes.
+
+- The command's value is `{"heat": <number>, "cool": <number>}` (10.3).
+  `heat` above `cool` is `not_sent` with `bad_arg` (owner ruling); `heat`
+  equal to `cool` is accepted. Each number is on the grid and inside its
+  range, or the command is `bad_arg`.
+- A client sends it while the zone's mode is `auto`. A controller's answer
+  in another mode is not specified. (The mock accepts it in any mode.)
+- The readings stay `target_temp_heat` and `target_temp_cool` (section 8).
+  `target_temp` is still sent while the two are in use; a client in `auto`
+  with `setpoint_band` offered shows the two.
 
 #### 7.5.3 Fan and vane words
 
-The words are the firmware's: serin-multi sends `low`, `mid_low`,
-`mid_high`, `high`, `auto` for the fan and `auto`, `pos1` to `pos5`,
-`swing` for the vertical vane; a CN105 firmware sends `quiet`, `1`, `2`,
-`3`, `4`, `auto` and `auto`, `1` to `5`, `swing`. A client shows a word it
-has a translation for in the user's language and any other word as sent.
+**Owner ruling (R1): one vocabulary.** The words of the table in 7.5 are
+the Common API's. Each firmware maps its own words onto them, lists only
+the words the unit offers, keeps the table's order, and sends the same
+words in readings (section 8). serin-multi's words are already these. The
+CN105 firmwares map theirs as follows (informative):
+
+| Kind | CN105 firmware's word | Common API word |
+|---|---|---|
+| `fan` | `quiet`, `1`, `2`, `3`, `4`, `auto` | `quiet`, `low`, `mid_low`, `mid_high`, `high`, `auto` |
+| `vane` | `auto`, `1` to `5`, `swing` | `auto`, `pos1` to `pos5`, `swing` |
+| `hvane` | `ll`, `l`, `c`, `r`, `rr`, `split`, `swing` | `far_left`, `left`, `center`, `right`, `far_right`, `split`, `swing` |
+
+A fan with three speeds lists the three words its speeds match (serin-multi
+lists `low`, `mid_high`, `high`). A client shows each word through its own
+translation and treats a word outside the table as unknown (section 2).
+
+#### 7.5.4 `filter_reset`
+
+**Owner ruling (R3).** On a unit object only, where the unit has a filter
+sign; never on a zone. `available` is `true` only while the unit's
+`filter_sign` reading is current, valid and `on`. The command goes to the
+unit route (10.8).
+
+**Settled here (S12, second part):** `available` of `filter_reset` follows
+a reading, so its changes need not move `crev`. A client offers the reset
+while the element is listed and the unit's `filter_sign` reading is `on`
+with `freshness` `current` and `validity` `valid`, and does not wait for a
+new `crev`.
 
 ### 7.6 `crev`: knowing when to read again
 
@@ -532,8 +592,9 @@ message (section 9).
 - It changes whenever a member of this document changes, with one
   exception: **settled here (S12)**, it need not change when only members
   that follow the current mode change (`range`, `reported_range`, and the
-  setpoint element's `available` and `basis`). Otherwise every mode change
-  would make every client read this document again.
+  setpoint element's `available` and `basis`), or only `filter_reset`'s
+  `available` (7.5.4). Otherwise every mode change would make every client
+  read this document again.
 - A client compares values for equality only. It may go up or down, and it
   may start again at any value after a restart.
 - When a client sees a `crev` on the stream that differs from the
@@ -555,10 +616,10 @@ outside the Common API, and a client ignores it.
 | `power` | indoor | `on`, `off` | the unit's power setting |
 | `mode` | indoor | `cool`, `heat`, `dry`, `fan`, `auto`, `auto_heat`, `auto_cool` | the mode setting. `auto_heat` and `auto_cool` are `auto` running in one direction; a client shows them as `auto` |
 | `target_temp` | indoor | number | the setpoint, °C |
-| `target_temp_heat`, `target_temp_cool` | indoor | number | the two setpoints in `auto`, where offered |
-| `fan` | indoor | a word of the `fan` constraint | the fan setting |
-| `vane` | indoor | a word of the `vane` constraint | the vertical vane setting |
-| `hvane` | indoor | a word of the `hvane` constraint | the horizontal vane setting |
+| `target_temp_heat`, `target_temp_cool` | indoor | number | the two setpoints in `auto`, where `setpoint_band` is offered |
+| `fan` | indoor | a word of 7.5's `fan` row | the fan setting |
+| `vane` | indoor | a word of 7.5's `vane` row | the vertical vane setting |
+| `hvane` | indoor | a word of 7.5's `hvane` row | the horizontal vane setting |
 | `intake_temp` | indoor | number | room temperature, °C |
 | `operation_on` | indoor | `on`, `off` | the unit is conditioning now (its thermostat is on) |
 | `fault` | indoor, outdoor | text | the fault code the unit reports, as text; `""` when it reports none |
@@ -572,7 +633,8 @@ outside the Common API, and a client ignores it.
 
 - On/off readings (`power`, `operation_on`, `filter_sign`) are compared
   without regard to letter case: serin-multi sends `ON` and `OFF` for
-  some of them today. A controller SHOULD send lowercase.
+  some of them, and keeps doing so (owner ruling R6). A controller MAY send
+  either case.
 - A client treats any other word, such as serin-multi's `test` for
   `power` or an `unk_XX` for `mode`, as unknown.
 - `fault` with `""` means the unit reports no fault now. The stream never
@@ -813,26 +875,27 @@ the unit reports now while the issue stays until an operator clears it.
 
 ### 9.9 `command` and `refused`
 
-The outcome of a zone command (section 10). Both kinds have the same
-members.
+The outcome of a zone command (section 10) or a unit command (10.8). Both
+kinds have the same members.
 
 | Member | Type | | Meaning |
 |---|---|---|---|
 | `request_id` | string | req | the command's request id |
-| `zone_id` | string or null | req | the zone |
+| `zone_id` | string or null | req | the zone; `null` for a unit command |
 | `kind` | string | req | the command kind, as posted |
-| `value` | string | req | the value, as posted |
+| `value` | string or object | req | the value, as posted: an object for `setpoint_band` |
 | `outcome` | string | req | `confirmed`, `unconfirmed` or `not_sent` |
 | `ns_reason` | string | req | why nothing was sent; `none` otherwise (10.5) |
 | `confirmed` | integer | req | members confirmed |
 | `targeted` | integer | req | members that should have been written |
-| `unit`, `rounds`, `replayed`, `ms`, `ctr` | integer, boolean | opt | serin-multi's members |
+| `unit` | integer | req for a unit command, opt otherwise | the unit's address |
+| `rounds`, `replayed`, `ms`, `ctr` | integer, boolean | opt | serin-multi's members |
 
 `command` is a command that put at least one frame on the bus. `refused`
 is a command that put none (`not_sent` with no frame). **Settled here
 (S23):**
 
-- Every terminal outcome of a newly admitted zone command reaches the
+- Every terminal outcome of a newly admitted zone or unit command reaches the
   stream exactly once, as `command` or as `refused`, including an outcome
   the `POST` already answered with `200`.
 - A `POST` that only repeats a request id already admitted sends no new
@@ -852,8 +915,9 @@ is a command that put none (`not_sent` with no frame). **Settled here
 {"request_id": "5c1d2e3f4a5b6c7d-0000002a-9b81c2d3e4f50617", "kind": "setpoint", "value": "22.5"}
 ```
 
-`value` is always a string. Commands go to zones: a one-unit firmware has
-the one zone `z1`.
+`value` is a string, except for `setpoint_band` (10.3). Commands go to
+zones, except the filter reset (10.8): a one-unit firmware has the one zone
+`z1`.
 
 ### 10.2 The request id
 
@@ -881,9 +945,14 @@ is therefore exactly `^[0-9a-f]{16}-[0-9a-f]{8}-[0-9a-f]{16}$`.
 | `power` | `on` or `off` |
 | `mode` | a word of the zone's `mode` constraint |
 | `setpoint` | a number on the setpoint grid inside `ranges` for the mode the zone runs |
-| `setpoint_heat`, `setpoint_cool` | as `setpoint`, inside `ranges.auto` of that kind; only where offered (7.5.2) |
+| `setpoint_band` | a JSON object `{"heat": 20.0, "cool": 24.0}`: two JSON numbers on the grid, each in its range, `heat` not above `cool`; only where offered (7.5.2) |
 | `fan`, `vane`, `hvane` | a word of that constraint's `enum` |
-| `filter_reset` | `confirmed`; written to each member that has a filter sign |
+
+**Settled here (S29).** A `setpoint_band` value that is not an object of
+exactly the members `heat` and `cool`, each a JSON number, is malformed
+(`400`). A request id repeated with the same kind and the same two numbers
+is a repeat; with other numbers it is `request-id-reused`. The `command`
+and `refused` messages and the read-back carry the value as an object.
 
 **Zone semantics.** The controller writes each member in turn.
 
@@ -905,7 +974,7 @@ is therefore exactly `^[0-9a-f]{16}-[0-9a-f]{8}-[0-9a-f]{16}$`.
 |---|---|---|
 | `202` | `{"request_id","zone_id","pending":true}` | admitted; the outcome follows on the stream |
 | `200` | the result (10.7) | the outcome is already known: the id was a repeat of a finished command, or the controller refused the kind at once (`not_sent`, `unsupported`) |
-| `400` | Problem, `about:blank` or `malformed-body` | the body is not exactly the three string members, or the request id or a value is malformed (empty, too long, not text) |
+| `400` | Problem, `about:blank` or `malformed-body` | the body is not exactly the three members, or the request id or a value is malformed (empty, too long, not text, or for `setpoint_band` not the object of 10.3) |
 | `404` | `no-such-zone` | no zone by that id |
 | `409` | `command-busy` | another command is running on the controller; this one was not admitted and its id was not used |
 | `409` | `stale-request-id` | the id's generation has retired (10.2) |
@@ -988,6 +1057,43 @@ with the result once done:
 A client uses this route only when it lost the stream while a command was
 running.
 
+### 10.8 The filter reset: a unit command
+
+**Owner ruling (R3).** The filter reset says that one unit's filter was
+cleaned, so it is a command to one unit and never a zone command.
+
+`POST /api/v1/units/{addr}/commands`, scope `control`, with exactly:
+
+```json
+{"request_id": "5c1d2e3f4a5b6c7d-0000002a-0a1b2c3d4e5f6071", "kind": "filter_reset", "value": "confirmed"}
+```
+
+- It is the only kind this route takes. The request id and its rules are
+  those of 10.2; one id space serves both routes.
+- It answers `202` `{"request_id","zone_id":null,"unit":<addr>,"pending":true}`,
+  and the outcome arrives as a zone command's does (9.9), with `zone_id`
+  `null` and `unit` the address.
+- The answers of 10.4 apply, with `404` type `no-such-unit` for an address
+  that is not an indoor unit in place of `no-such-zone`. `command-busy` is
+  shared with the zone route: one command at a time on the controller.
+
+**Settled here (S30).**
+
+- Another kind is admitted and answered at once with `200`, `not_sent` and
+  `unsupported`, and reaches the stream as `refused` (S23), as on the zone
+  route. A value other than `confirmed` ends `not_sent` with `bad_arg`.
+- An unreachable unit ends `not_sent` with `unreachable`. While the
+  element's `available` is `false` (the sign is not lit, or its reading is
+  not current and valid), the command ends `not_sent` with `unsupported`,
+  as serin-multi's command route does today.
+- `confirmed` means the unit acknowledged and a fresh read of `filter_sign`
+  read `off`; the `obs` message for `filter_sign` follows. Anything less is
+  `unconfirmed`. The reset is never retried by the controller.
+- There is no read-back route for a unit command in version 1. A client
+  that lost the stream while one ran reads `filter_sign` from the next
+  replay.
+- `targeted` is `1`, `confirmed` is `0` or `1`.
+
 ## 11. Issues
 
 ### 11.1 Definitions and subjects
@@ -1065,7 +1171,10 @@ A firmware conforms when the suite passes against it with no findings.
 ## Appendix A: points settled here
 
 Each was open in the design or disagreed with a controller's present
-documents. They stand until the owner rules.
+documents. On 2026-12-19 the owner accepted S7, S8, S18, S22, S23 and S28
+into the design; the others stand as written here unless an owner ruling
+(Appendix C) changed them. S11 and S12 were rewritten after rulings R2 and
+R3; S29 and S30 were added then.
 
 | # | Section | Point |
 |---|---|---|
@@ -1073,37 +1182,43 @@ documents. They stand until the owner rules.
 | S2 | 4.1 | TXT key order; `tier` absent where it does not apply; a controller without `id` does not conform |
 | S3 | 4.3 | The probe reads only the status and the header of the `401` |
 | S4 | 5.2 | Sign out whenever a session was opened, even after a failed mint |
-| S5 | 5.4 | `DELETE /api/v1/token`: no body, `204`; `401` without a bearer token; a session cannot use it; the stream closes `4002`; absent in mode `none` |
+| S5 | 5.4 | `DELETE /api/v1/token`: no body, `204`; `401` without a credential or with an unknown token; a session alone is `403 token-required`; the stream closes `4002`; absent in mode `none` |
 | S6 | 7.1 | `name` is never empty |
-| S7 | 7.1 | `common.crev` in the static document |
-| S8 | 7.3 | `cls` stays `"I"`/`"O"`/`""`; class `""` makes no entity; `model` may be `null`; outdoor `constraints` is `[]` or absent; live members come only from the stream |
-| S9 | 7.5 | the six kinds always listed, the other three only where offered; `basis` is not branched on; `owner-configured` for a list a person set |
+| S7 | 7.1 | `common.crev` in the static document. In the design since 2026-12-19 |
+| S8 | 7.3 | `cls` stays `"I"`/`"O"`/`""`; class `""` makes no entity; `model` may be `null`; outdoor `constraints` is `[]` or absent; live members come only from the stream. In the design since 2026-12-19 |
+| S9 | 7.5 | the six kinds always listed; `setpoint_band` only where offered; `filter_reset` only on a unit with a filter sign; `basis` is not branched on; `owner-configured` for a list a person set |
 | S10 | 7.5.1 | top-level `step` beside `range.step`; `ranges` keys are the modes that take a setpoint, never `fan`; a client never reads `range`; `available` means "some mode has a range" |
-| S11 | 7.5.2 | `setpoint_heat` ≤ `setpoint_cool`; crossing is `bad_arg`; send the widening one first |
-| S12 | 7.6 | `crev` need not move for members that follow the current mode |
+| S11 | 7.5.2 | `setpoint_band`'s element carries `step`, `heat` and `cool` ranges; `heat` equal to `cool` is accepted; sent in `auto` (replaces the earlier S11 on two kinds) |
+| S12 | 7.6, 7.5.4 | `crev` need not move for members that follow the current mode, nor for `filter_reset`'s `available`; a client offers the reset from the `filter_sign` reading |
 | S13 | 8 | on/off readings compared without case; unknown words are unknown; `fault` `""` means none |
 | S14 | 9.1 | a controller without resume closes `1008` on a query |
 | S15 | 9.1 | a client sends nothing; a controller may accept serin-multi's subscriptions |
 | S16 | 9.2 | at least one stream place a client of this API can take |
 | S17 | 9.4 | `device` is the first message of the replay |
-| S18 | 9.5 | heartbeat fixed at 30 s; an extra `boundary` at once when `adm`, `bus` or `crev` changes; 75 s without a `boundary` means a dead stream |
+| S18 | 9.5 | heartbeat fixed at 30 s; an extra `boundary` at once when `adm`, `bus` or `crev` changes; 75 s without a `boundary` means a dead stream. The extra `boundary` is in the design since 2026-12-19 |
 | S19 | 9.6 | `device` message members |
 | S20 | 9.7 | the required members of `obs` |
 | S21 | 9.8 | `seen_seq` `0` where there is no watermark |
-| S22 | 9.8 | `fault_code` on a `unit_fault_recorded` `cond` message |
-| S23 | 9.9 | every terminal outcome reaches the stream exactly once; repeats send nothing; other clients' outcomes are ignored |
+| S22 | 9.8 | `fault_code` on a `unit_fault_recorded` `cond` message. In the design since 2026-12-19 |
+| S23 | 9.9 | every terminal outcome reaches the stream exactly once; repeats send nothing; other clients' outcomes are ignored. In the design since 2026-12-19 |
 | S24 | 10.2 | fixed prefix `<boot nonce>-00000000-` and `adm_ms` `null` where there are no generations |
 | S25 | 10.3 | `mode` to an off member powers it on first |
 | S26 | 10.4 | a well-formed but unacceptable value is admitted and ends `bad_arg`; only a malformed one is `400` |
 | S27 | 10.6 | the raise rule for `ns_reason` words the design did not map |
-| S28 | 11.1 | a unit issue's subject is its `equipment_id` |
+| S28 | 11.1 | a unit issue's subject is its `equipment_id`. In the design since 2026-12-19 |
+| S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as an object |
+| S30 | 10.8 | the unit route: other kinds `200 unsupported`; unreachable; not available is `unsupported`; `confirmed` needs a fresh `off`; no read-back route; `targeted` `1` |
 
 ## Appendix B: problem types
 
 A Problem's `type` is the firmware's problem namespace, then `:`, then a
 slug; or a registered IANA URI. **A client matches on the slug: the part
 after the last `:` (or after `#` in an IANA URI), never on `title`.** The
-namespace differs between firmwares; this document does not name it.
+namespace differs between firmwares. serin-multi's is
+`tag:serin-labs.com,2026:serin` (owner ruling R5), so its types read
+`tag:serin-labs.com,2026:serin:command-busy`. The mock in this repository
+uses another namespace on purpose, so its tests prove that a client
+matches on the slug alone.
 
 | Slug | Status | Where |
 |---|---|---|
@@ -1116,8 +1231,11 @@ namespace differs between firmwares; this document does not name it.
 | `invalid-token-name`, `invalid-token-scopes` | 400 | `POST /api/v1/tokens`; member `why` |
 | `token-name-in-use` | 409 | `POST /api/v1/tokens` |
 | `token-store-full` | 507 | `POST /api/v1/tokens` |
-| `no-such-zone` | 404 | the command routes |
-| `command-busy` | 409 | `POST` command |
+| `no-such-token` | 404 | `DELETE /api/v1/tokens/{name}` |
+| `token-required` | 403 | `DELETE /api/v1/token` with a session and no token |
+| `no-such-unit` | 404 | `POST /api/v1/units/{addr}/commands` |
+| `no-such-zone` | 404 | the zone command routes |
+| `command-busy` | 409 | `POST` command, either route |
 | `stale-request-id` | 409 | the command routes |
 | `device-restarting` | 409 | `POST` command; member `request_id` |
 | `request-id-reused` | 422 | `POST` command |
@@ -1127,3 +1245,25 @@ namespace differs between firmwares; this document does not name it.
 
 A `400` for a malformed request may be `about:blank`. A `401` from any
 route carries `WWW-Authenticate: Bearer` and its body is not read.
+
+## Appendix C: owner rulings
+
+Decided by the owner on 2026-12-19, after the first draft of this text and
+the mock controller.
+
+| # | Section | Ruling |
+|---|---|---|
+| R1 | 7.5, 7.5.3 | One vocabulary for `fan`, `vane` and `hvane`; each firmware maps its own words onto it |
+| R2 | 7.5.2, 10.3 | `setpoint_band` replaces `setpoint_heat` and `setpoint_cool`: value `{"heat","cool"}`, one command, one outcome; `heat` above `cool` is `bad_arg`. The readings `target_temp_heat` and `target_temp_cool` stay |
+| R3 | 7.5.4, 10.8 | The filter reset is a unit command on `POST /api/v1/units/{addr}/commands`, never a zone kind; its element is on the unit object only |
+| R4 | 5.2 | On `409 token-name-in-use` the client deletes the token of exactly its own name with the session it holds, then mints again; it deletes no other token |
+| R5 | Appendix B | serin-multi's Problem namespace becomes `tag:serin-labs.com,2026:serin`; clients match on the slug |
+| R6 | 7.5.1, 8 | Firmware stays as it is: on/off readings may come in either case, and a client compares them without case; a client never sends a setpoint in `fan`, and a controller's answer to one is not specified |
+| R7 | — | The repository's CI runs on every pull request and every push to `main` |
+
+## Appendix D: not ruled yet
+
+| # | Section | Question |
+|---|---|---|
+| O1 | 9.2 | A third stream place for tokens. With two, a half-open TCP connection keeps a place for up to about 30 s, and a quick reconnect beside a second client can meet `1013` |
+| O2 | 9.1 | Resume. Every attach replays every reading (about 84 per unit on serin-multi); a client of version 1 always attaches fresh (S14) |

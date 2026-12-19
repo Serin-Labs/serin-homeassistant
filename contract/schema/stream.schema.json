@@ -129,12 +129,25 @@
         "request_id": {"type": "string", "minLength": 1},
         "zone_id": {"type": ["string", "null"]},
         "kind": {"type": "string"},
-        "value": {"type": "string"},
+        "value": {
+          "anyOf": [
+            {"type": "string"},
+            {
+              "type": "object",
+              "required": ["heat", "cool"],
+              "additionalProperties": false,
+              "properties": {"heat": {"type": "number"}, "cool": {"type": "number"}}
+            }
+          ]
+        },
+        "unit": {"type": "integer"},
         "outcome": {"enum": ["confirmed", "unconfirmed", "not_sent"]},
         "ns_reason": {"type": "string"},
         "confirmed": {"type": "integer", "minimum": 0},
         "targeted": {"type": "integer", "minimum": 0}
-      }
+      },
+      "if": {"properties": {"zone_id": {"type": "null"}}},
+      "then": {"required": ["unit"]}
     }
   }
 }

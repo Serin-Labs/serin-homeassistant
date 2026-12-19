@@ -33,16 +33,28 @@ background thread for synchronous callers.
 
 - Both modes. In mode `token`: password sign-in with the device-wide limit
   (5 failures in 60 s), four sessions, CSRF on every write, token minting
-  (eight at most), sign-out, `DELETE /api/v1/token`, `401` with
+  (eight at most), sign-out, `DELETE /api/v1/tokens/{name}` for a session
+  (the flow's leftover token, owner ruling R4), `DELETE /api/v1/token` for a
+  token (`403 token-required` for a session), `401` with
   `WWW-Authenticate: Bearer`, stream close `4002` and `4003`.
 - The stream: replay in contract order, then changes, then a heartbeat every
-  `heartbeat_s`; `n` from 0 with no gap; closes `1008`, `1013`, `4002`,
+  `heartbeat_s`; `n` from 1 with no gap; closes `1008`, `1013`, `4002`,
   `4003`.
 - Commands: admission checks (`400`, `404`, `409` stale or busy, `422`
   reused), `202` then a `command` or `refused` message, then the readings
   that change; zone members that lack a kind are skipped; an unreachable unit
   is refused `unreachable`; values off the grid or out of range are refused
-  `bad_arg`; a mode sent to an off zone powers it on first.
+  `bad_arg`; a mode sent to an off zone powers it on first; `setpoint_band`
+  takes `{"heat", "cool"}` numbers and writes both readings.
+- The filter reset on `POST /api/v1/units/{addr}/commands`, the only kind
+  that route takes; `filter_reset`'s `available` follows the unit's
+  `filter_sign` reading and does not move `crev`.
+- Choices the contract leaves open (the mock's, not rules): a setpoint in
+  `fan` mode, or in a mode with no range, is refused `bad_arg`;
+  `setpoint_band` is accepted in any mode; on/off readings keep the case of
+  the fixture (`ON` or `on`); Problem types use the namespace
+  `tag:serin-mock.invalid,2026:serin`, so a client that matched on more
+  than the slug fails against it.
 - One request at a time: a lock holds every HTTP request (not the stream and
   not the hooks), and `GET /_mock/stats` reports the most requests seen in
   flight at once.

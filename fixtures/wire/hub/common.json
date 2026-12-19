@@ -104,13 +104,13 @@
           "available": true,
           "basis": "verified-unit-capability-evidence",
           "enum": [
-            "swing",
-            "stopped"
+            "stopped",
+            "swing"
           ]
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -211,7 +211,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -312,7 +312,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -514,7 +514,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -597,7 +597,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -695,7 +695,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -796,7 +796,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -897,7 +897,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -998,7 +998,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1099,7 +1099,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1200,7 +1200,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1301,7 +1301,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1402,7 +1402,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1503,7 +1503,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1600,7 +1600,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1701,7 +1701,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1802,7 +1802,7 @@
         },
         {
           "kind": "filter_reset",
-          "available": true,
+          "available": false,
           "basis": "reported-filter-sign",
           "enum": [
             "confirmed"
@@ -1933,16 +1933,8 @@
           "available": true,
           "basis": "verified-unit-capability-evidence",
           "enum": [
-            "swing",
-            "stopped"
-          ]
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
+            "stopped",
+            "swing"
           ]
         }
       ]
@@ -2042,14 +2034,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2148,14 +2132,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2236,14 +2212,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2339,14 +2307,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2449,14 +2409,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2567,14 +2519,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2673,14 +2617,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2779,14 +2715,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2881,14 +2809,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -2987,14 +2907,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     },
@@ -3093,14 +3005,6 @@
           "available": false,
           "basis": "family-evidence-unsupported",
           "enum": null
-        },
-        {
-          "kind": "filter_reset",
-          "available": true,
-          "basis": "reported-filter-sign",
-          "enum": [
-            "confirmed"
-          ]
         }
       ]
     }
