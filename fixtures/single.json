@@ -1,0 +1,43 @@
+{
+  "_about": "An invented one-unit controller as a CN105 firmware would present it, mode none. Every identifier and name is made up. Format: fixtures/README.md.",
+  "shape": "single",
+  "auth": "none",
+  "password": null,
+  "dhcp_hostname": "Serin-C0F2",
+  "txt": {},
+  "device": {
+    "device_id": "02c0ffee0002",
+    "model": "Serin CN105",
+    "fw_version": "2.1.0",
+    "update": {"state": "unknown", "available_version": null}
+  },
+  "name": "Den heat pump",
+  "bus": "up",
+  "constraint_sets": {
+    "cn105": [
+      {"kind": "power", "available": true, "basis": "verified-family-control-evidence", "enum": ["on", "off"]},
+      {"kind": "mode", "available": true, "basis": "owner-configured", "enum": ["cool", "heat", "dry", "fan", "auto"]},
+      {"kind": "setpoint", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
+       "ranges": {"cool": {"min": 16.0, "max": 31.0}, "dry": {"min": 16.0, "max": 31.0},
+                  "heat": {"min": 10.0, "max": 31.0}, "auto": {"min": 16.0, "max": 31.0}}},
+      {"kind": "setpoint_heat", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
+       "ranges": {"auto": {"min": 10.0, "max": 28.0}}},
+      {"kind": "setpoint_cool", "available": true, "basis": "unit-reported-range", "enum": null, "unit": "C", "step": 0.5,
+       "ranges": {"auto": {"min": 18.0, "max": 31.0}}},
+      {"kind": "fan", "available": true, "basis": "verified-family-control-evidence", "enum": ["quiet", "1", "2", "3", "4", "auto"]},
+      {"kind": "vane", "available": true, "basis": "owner-configured", "enum": ["auto", "1", "2", "3", "4", "5", "swing"]},
+      {"kind": "hvane", "available": true, "basis": "owner-configured", "enum": ["ll", "l", "c", "r", "rr", "split", "swing"]}
+    ]
+  },
+  "zones": [
+    {"id": "z1", "name": "Den heat pump"}
+  ],
+  "units": [
+    {"addr": 1, "cls": "I", "model": null, "zone_id": "z1", "constraints": "cn105",
+     "obs": {"power": "on", "mode": "auto", "target_temp": "22.0", "target_temp_heat": "20.0", "target_temp_cool": "24.0",
+             "fan": "auto", "vane": "auto", "hvane": "c", "intake_temp": "21.5", "operation_on": "on", "fault": "",
+             "ambient_temp": "7.0", "compressor_hz": "28", "power_w": "450", "energy_kwh": "123.4"},
+     "climate_action": "heating"}
+  ],
+  "issues": []
+}

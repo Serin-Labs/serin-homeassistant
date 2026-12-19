@@ -1,0 +1,10 @@
+{
+  "txtvers": "1",
+  "api": "1",
+  "tier": "standard",
+  "path": "/",
+  "id": "02c0ffee0001",
+  "vendor": "serin",
+  "auth": "token",
+  "common": "1"
+}

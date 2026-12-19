@@ -1,0 +1,43 @@
+# Fixtures
+
+Two invented controllers. Nothing here was captured from a real device:
+the identifiers use a locally administered MAC prefix (`02...`), and the
+names, model codes and fault codes are made up. A fixture captured from a
+real controller must be redacted before it is committed here: MAC
+addresses, serial numbers and Wi-Fi network names.
+
+| File | Shape | Mode | What it shows |
+|---|---|---|---|
+| `hub.json` | twenty units in twelve zones | `token` | a one-unit zone (`z4`), a three-unit zone (`z1`), a four-unit zone (`z10`), two outdoor units (`51`, `52`), an unreachable unit (`5`), a recorded fault (unit `7`, whose equipment identity `107` differs from its address), a lit filter sign (unit `4`), a cooling-only unit (`6`), a three-speed fan without auto (`7`), a defrosting and a preheating unit, a horizontal vane on one member of a zone, a reading outside the Common API (`liquid_pipe_temp`), and a cleared issue |
+| `single.json` | one unit, zone `z1` | `none` | outdoor readings on the one unit, two setpoints in `auto`, CN105 fan and vane words, horizontal vane positions, measured power and energy |
+
+`wire/` holds what the mock serves from each fixture: `common.json` (the
+answer to `GET /api/v1/common`) and `replay.jsonl` (the stream's replay up
+to `replay_end`, one message per line). They are generated, and a test
+fails when they are out of date:
+
+```sh
+python -m serin_mock dump --out fixtures/wire
+```
+
+## Format
+
+A fixture is the mock's input, not a wire document. Its members:
+
+| Member | Meaning |
+|---|---|
+| `shape` | `hub` or `single`; informative |
+| `auth` | `token` or `none` |
+| `password` | the controller password in mode `token`, or `null` for a password-free controller |
+| `dhcp_hostname` | the DHCP host name the controller would send |
+| `txt` | TXT keys beyond the ones the mock derives (for example `tier`) |
+| `device`, `name` | as in `GET /api/v1/common` |
+| `bus` | `up` or `down` at start |
+| `constraint_sets` | named lists of constraint elements, so units can share one |
+| `zones` | `id` and `name`; optional `constraints` (a set name), otherwise the lead unit's set. Members are the indoor units whose `zone_id` names the zone, the lowest address leading |
+| `units` | `addr`, optional `equipment_id` (default `addr`), `cls`, `model`, `zone_id`, optional `name`, `constraints` (a set name), `obs` (key to value text), optional `reach` (default `reachable`), optional `climate_action` (default derived from the readings), optional `obs_age_s` (how old its readings are at start) |
+| `issues` | `cond` members: `def`, `subject`, `state`, `occurrence_id`, and `fault_code` where it applies |
+
+The mock fills in `range` on the setpoint element from the unit's current
+mode, and everything the stream needs (`crev`, `adm`, ages, sequence
+numbers).
