@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +27,7 @@ ALL_SCOPES = frozenset({"read", "respond", "control", "admin"})
 KNOWN_DEFS = ("bus_down", "unit_unreachable", "unit_fault_recorded")
 SESSION_PLACES = 2
 STREAM = "/api/v1/stream"
+DECIMAL = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
@@ -237,15 +239,13 @@ class MockServer:
         if not isinstance(rid, str) or not isinstance(kind, str) or not kind or len(kind) > 39:
             return problem(400, "malformed-body", "Malformed request id or kind")
         if kind == "setpoint_band":
-            # S29: exactly heat and cool, each a JSON number.
+            # S29, R8: exactly heat and cool, each decimal text (section 2).
             if (
                 not isinstance(value, dict)
                 or set(value) != {"heat", "cool"}
-                or not all(
-                    isinstance(v, int | float) and not isinstance(v, bool) for v in value.values()
-                )
+                or not all(isinstance(v, str) and DECIMAL.match(v) for v in value.values())
             ):
-                return problem(400, "malformed-body", "setpoint_band takes {heat, cool} numbers")
+                return problem(400, "malformed-body", "setpoint_band takes {heat, cool} as text")
         elif not isinstance(value, str) or not value or len(value) > 39:
             return problem(400, "malformed-body", "Malformed value")
         if not REQUEST_ID.match(rid):

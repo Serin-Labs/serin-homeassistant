@@ -45,7 +45,7 @@ background thread for synchronous callers.
   that change; zone members that lack a kind are skipped; an unreachable unit
   is refused `unreachable`; values off the grid or out of range are refused
   `bad_arg`; a mode sent to an off zone powers it on first; `setpoint_band`
-  takes `{"heat", "cool"}` numbers and writes both readings.
+  takes `{"heat", "cool"}` as decimal text and writes both readings.
 - The filter reset on `POST /api/v1/units/{addr}/commands`, the only kind
   that route takes; `filter_reset`'s `available` follows the unit's
   `filter_sign` reading and does not move `crev`.

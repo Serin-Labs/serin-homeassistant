@@ -205,10 +205,13 @@ async def post_band(s: Session, heat: object, cool: object) -> tuple[int, Any, s
 async def test_setpoint_band_writes_both_in_one_command(single: RunningMock) -> None:
     """Owner ruling R2: one command, one outcome, both readings."""
     async with Session(single, None) as s:
-        status, _, request_id = await post_band(s, 19.5, 25)
+        status, _, request_id = await post_band(s, "19.5", "25")
         assert status == 202
         outcome = await s.outcome(request_id)
-        assert (outcome["outcome"], outcome["value"]) == ("confirmed", {"heat": 19.5, "cool": 25})
+        assert (outcome["outcome"], outcome["value"]) == (
+            "confirmed",
+            {"heat": "19.5", "cool": "25"},
+        )
         heat = await s.stream.until(is_t("obs", key="target_temp_heat"))
         cool = await s.stream.until(is_t("obs", key="target_temp_cool"))
         assert (heat["value"], cool["value"]) == ("19.5", "25.0")
@@ -217,21 +220,21 @@ async def test_setpoint_band_writes_both_in_one_command(single: RunningMock) -> 
             "POST",
             "/api/v1/zones/z1/commands",
             {"request_id": request_id, "kind": "setpoint_band",
-             "value": {"heat": 19.5, "cool": 25.0}},
+             "value": {"heat": "19.50", "cool": "25.0"}},
         )  # fmt: skip
         assert (status, again["replayed"]) == (200, True)
         status, _, _ = await s.http.call(
             "POST",
             "/api/v1/zones/z1/commands",
             {"request_id": request_id, "kind": "setpoint_band",
-             "value": {"heat": 20.0, "cool": 25.0}},
+             "value": {"heat": "20.0", "cool": "25.0"}},
         )  # fmt: skip
         assert status == 422
 
 
 async def test_setpoint_band_refusals(single: RunningMock) -> None:
     async with Session(single, None) as s:
-        for heat, cool in ((25.0, 24.0), (20.2, 24.0), (8.0, 24.0), (20.0, 32.0)):
+        for heat, cool in (("25.0", "24.0"), ("20.2", "24.0"), ("8.0", "24.0"), ("20.0", "32.0")):
             status, _, request_id = await post_band(s, heat, cool)
             assert status == 202
             outcome = await s.outcome(request_id)
@@ -239,10 +242,16 @@ async def test_setpoint_band_refusals(single: RunningMock) -> None:
                 heat,
                 cool,
             )
-        _, _, equal = await post_band(s, 22.0, 22.0)  # heat equal to cool is accepted
+        _, _, equal = await post_band(s, "22.0", "22.0")  # heat equal to cool is accepted
         assert (await s.outcome(equal))["outcome"] == "confirmed"
-        for value in ("20.0", {"heat": "20.0", "cool": 24.0}, {"heat": 20.0}, {"heat": True,
-                      "cool": 24.0}):  # fmt: skip
+        malformed: list[object] = [
+            "20.0",
+            {"heat": 20.0, "cool": 24.0},  # numbers, not text (R8)
+            {"heat": "20.0"},
+            {"heat": "20,0", "cool": "24.0"},
+            {"heat": "2e1", "cool": "24.0"},
+        ]
+        for value in malformed:
             status, body, _ = await s.http.call(
                 "POST",
                 "/api/v1/zones/z1/commands",

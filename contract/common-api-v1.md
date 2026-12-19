@@ -77,9 +77,9 @@ integers: `_us` members are microseconds, `_ms` members are milliseconds,
 `_s` members are seconds.
 
 **Numbers as text.** A reading's value (section 8) and a command's value
-(section 10) are JSON strings, never JSON numbers. The one exception is the
-value of a `setpoint_band` command, a JSON object of two JSON numbers
-(10.3). A numeric one is a
+(section 10) are JSON strings, never JSON numbers; a `setpoint_band`
+command's value is an object whose two members are such strings (10.3,
+owner ruling R8). A numeric one is a
 decimal with `.` as the separator, an optional leading `-`, and no exponent
 and no unit: `"22.5"`, `"-3.00"`, `"48"`. A client parses it as a decimal
 number and does not depend on the count of decimal places. **Settled here
@@ -546,10 +546,11 @@ and has one outcome. It replaces the design's `setpoint_heat` and
 **Settled here (S11):** the element's shape above, with the two ranges
 named `heat` and `cool` rather than put in `ranges`, whose keys are modes.
 
-- The command's value is `{"heat": <number>, "cool": <number>}` (10.3).
-  `heat` above `cool` is `not_sent` with `bad_arg` (owner ruling); `heat`
-  equal to `cool` is accepted. Each number is on the grid and inside its
-  range, or the command is `bad_arg`.
+- The command's value is `{"heat": "<decimal text>", "cool": "<decimal
+  text>"}` (10.3). `heat` above `cool` is `not_sent` with `bad_arg` (owner
+  ruling); `heat` equal to `cool` is accepted. Each is on the grid and
+  inside its range, or the command is `bad_arg`. Whether a controller needs
+  a gap between the two is open (Appendix D, O3).
 - A client sends it while the zone's mode is `auto`. A controller's answer
   in another mode is not specified. (The mock accepts it in any mode.)
 - The readings stay `target_temp_heat` and `target_temp_cool` (section 8).
@@ -887,7 +888,7 @@ kinds have the same members.
 | `request_id` | string | req | the command's request id |
 | `zone_id` | string or null | req | the zone; `null` for a unit command |
 | `kind` | string | req | the command kind, as posted |
-| `value` | string or object | req | the value, as posted: an object for `setpoint_band` |
+| `value` | string or object | req | the value, as posted: for `setpoint_band` the object `{"heat","cool"}` of two strings |
 | `outcome` | string | req | `confirmed`, `unconfirmed` or `not_sent` |
 | `ns_reason` | string | req | why nothing was sent; `none` otherwise (10.5) |
 | `confirmed` | integer | req | members confirmed |
@@ -949,12 +950,13 @@ is therefore exactly `^[0-9a-f]{16}-[0-9a-f]{8}-[0-9a-f]{16}$`.
 | `power` | `on` or `off` |
 | `mode` | a word of the zone's `mode` constraint |
 | `setpoint` | a number on the setpoint grid inside `ranges` for the mode the zone runs |
-| `setpoint_band` | a JSON object `{"heat": 20.0, "cool": 24.0}`: two JSON numbers on the grid, each in its range, `heat` not above `cool`; only where offered (7.5.2) |
+| `setpoint_band` | an object `{"heat": "20.0", "cool": "24.0"}`: two numbers as decimal text (section 2) on the grid, each in its range, `heat` not above `cool`; only where offered (7.5.2) |
 | `fan`, `vane`, `hvane` | a word of that constraint's `enum` |
 
 **Settled here (S29).** A `setpoint_band` value that is not an object of
-exactly the members `heat` and `cool`, each a JSON number, is malformed
-(`400`). A request id repeated with the same kind and the same two numbers
+exactly the members `heat` and `cool`, each a string of decimal text
+(section 2), is malformed (`400`). A request id repeated with the same kind
+and the same two numbers (compared as numbers: `"20"` equals `"20.0"`)
 is a repeat; with other numbers it is `request-id-reused`. The `command`
 and `refused` messages and the read-back carry the value as an object.
 
@@ -978,7 +980,7 @@ and `refused` messages and the read-back carry the value as an object.
 |---|---|---|
 | `202` | `{"request_id","zone_id","pending":true}` | admitted; the outcome follows on the stream |
 | `200` | the result (10.7) | the outcome is already known: the id was a repeat of a finished command, or the controller refused the kind at once (`not_sent`, `unsupported`) |
-| `400` | Problem, `about:blank` or `malformed-body` | the body is not exactly the three members, or the request id or a value is malformed (empty, too long, not text, or for `setpoint_band` not the object of 10.3) |
+| `400` | Problem, `about:blank` or `malformed-body` | the body is not exactly the three members, or the request id or a value is malformed (empty, too long, not text, or for `setpoint_band` not the object of two decimal texts of 10.3) |
 | `404` | `no-such-zone` | no zone by that id |
 | `409` | `command-busy` | another command is running on the controller; this one was not admitted and its id was not used |
 | `409` | `stale-request-id` | the id's generation has retired (10.2) |
@@ -1093,9 +1095,9 @@ cleaned, so it is a command to one unit and never a zone command.
 - `confirmed` means the unit acknowledged and a fresh read of `filter_sign`
   read `off`; the `obs` message for `filter_sign` follows. Anything less is
   `unconfirmed`. The reset is never retried by the controller.
-- There is no read-back route for a unit command in version 1. A client
-  that lost the stream while one ran reads `filter_sign` from the next
-  replay.
+- Reading a unit command's outcome back is open (Appendix D, O4): the
+  route follows what serin-multi builds. Until then a client that lost the
+  stream while one ran reads `filter_sign` from the next replay.
 - `targeted` is `1`, `confirmed` is `0` or `1`.
 
 ## 11. Issues
@@ -1210,8 +1212,8 @@ R3; S29 and S30 were added then.
 | S26 | 10.4 | a well-formed but unacceptable value is admitted and ends `bad_arg`; only a malformed one is `400` |
 | S27 | 10.6 | the raise rule for `ns_reason` words the design did not map |
 | S28 | 11.1 | a unit issue's subject is its `equipment_id`. In the design since 2026-12-19 |
-| S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as an object |
-| S30 | 10.8 | the unit route: other kinds `200 unsupported`; unreachable; not available is `unsupported`; `confirmed` needs a fresh `off`; no read-back route; `targeted` `1` |
+| S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as posted |
+| S30 | 10.8 | the unit route: other kinds `200 unsupported`; unreachable; not available is `unsupported`; `confirmed` needs a fresh `off`; `targeted` `1`. The read-back is open (O4) |
 
 ## Appendix B: problem types
 
@@ -1264,6 +1266,7 @@ the mock controller.
 | R5 | Appendix B | serin-multi's Problem namespace becomes `tag:serin-labs.com,2026:serin`; clients match on the slug |
 | R6 | 7.5.1, 8 | Firmware stays as it is: on/off readings may come in either case, and a client compares them without case; a client never sends a setpoint in `fan`, and a controller's answer to one is not specified |
 | R7 | — | The repository's CI runs on every pull request and every push to `main` |
+| R8 | 2, 10.3 | The `setpoint_band` value is decimal text, `{"heat":"20.0","cool":"24.0"}`, so one number rule holds for every command value |
 
 ## Appendix D: not ruled yet
 
@@ -1271,3 +1274,7 @@ the mock controller.
 |---|---|---|
 | O1 | 9.2 | A third stream place for tokens. With two, a half-open TCP connection keeps a place for up to about 30 s, and a quick reconnect beside a second client can meet `1013` |
 | O2 | 9.1 | Resume. Every attach replays every reading (about 84 per unit on serin-multi); a client of version 1 always attaches fresh (S14) |
+| O3 | 7.5.2 | A gap between the two setpoints. No minimum gap is defined; a unit that enforces a deadband may leave a band the API accepted `unconfirmed`, or adjust it. A later `min_gap` member on the element would let a client stay inside it |
+| O4 | 10.8 | Reading a unit command's outcome back. The contract follows the route serin-multi builds from what it already has |
+| O5 | 7.5.4, 10.8 | serin-multi's filter reset also needs its `filter_sign` reading "not restored", which has no Common API word; this text leaves it out. Which of `unreachable` and `unsupported` wins on an unreachable unit with a lit sign is this text's choice (`unreachable`) |
+| O6 | 7.5.3 | The CN105 words in the mapping table come from the design and were not checked against a CN105 firmware's source |

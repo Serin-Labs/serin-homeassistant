@@ -92,7 +92,7 @@ class Issue:
     cleared_at_us: int | None = None
 
 
-Value = str | dict[str, float]
+Value = str | dict[str, str]  # a dict only for setpoint_band, of decimal text (R8)
 
 
 def band_text(number: float) -> str:
