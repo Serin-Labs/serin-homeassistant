@@ -33,3 +33,9 @@ async def test_diagnostics_token_redacted(
     diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, hub_entry)
     assert hub_entry.data["token"] not in str(diagnostics)
     assert diagnostics["entry"]["data"]["token"] == "**REDACTED**"
+    # Described readings (7.7): why each entity is enabled or not.
+    north = diagnostics["described"]["51"]
+    assert north["lev1"] == {"polled": False, "platform": "sensor", "disabled_by": "integration"}
+    assert north["defrost"] == {"polled": True, "platform": "binary_sensor", "disabled_by": None}
+    assert diagnostics["readings"]["51"]["pressure_high"]["value"] == "2.71"
+    assert "service_counter" not in diagnostics["readings"]["1"]

@@ -1,0 +1,377 @@
+"""Tests of the described readings' entities (contract 7.7): one diagnostic
+entity per described key of each unit, made from the static read's lists,
+and the enable rule (rule 5)."""
+
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from aioserin import DescribedReading, Quantity, ReadingDescription, ReadingKind
+from custom_components.serin.const import DOMAIN
+from custom_components.serin.readings import sensor_meta
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import (
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    EntityCategory,
+    Platform,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+
+from serin_mock import RunningMock
+
+from .conftest import HUB_ID, mock_hook, setup_entry, wait_for
+
+PLATFORMS: list[str] = [Platform.SENSOR, Platform.BINARY_SENSOR]
+
+
+def entity_id_of(
+    entity_registry: er.EntityRegistry, unit_key: str, key: str, domain: str = Platform.SENSOR
+) -> str | None:
+    """The entity of a described reading, by its unique ID."""
+    return entity_registry.async_get_entity_id(domain, DOMAIN, f"{HUB_ID}_{unit_key}_{key}")
+
+
+def registry_entry(
+    entity_registry: er.EntityRegistry, unit_key: str, key: str, domain: str = Platform.SENSOR
+) -> er.RegistryEntry:
+    entity_id = entity_id_of(entity_registry, unit_key, key, domain)
+    assert entity_id is not None, (unit_key, key)
+    entry = entity_registry.async_get(entity_id)
+    assert entry is not None
+    return entry
+
+
+def is_described(entry: er.RegistryEntry) -> bool:
+    """A described reading's entity: diagnostic, named by the controller."""
+    return entry.entity_category is EntityCategory.DIAGNOSTIC and entry.translation_key is None
+
+
+def state_of(hass: HomeAssistant, entity_id: str | None) -> str | None:
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    return state.state if state is not None else None
+
+
+def attributes_of(hass: HomeAssistant, entity_id: str | None) -> dict[str, Any]:
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    return dict(state.attributes)
+
+
+async def test_entities_from_the_lists(
+    hass: HomeAssistant, hub_entry: MockConfigEntry, entity_registry: er.EntityRegistry
+) -> None:
+    """Every described key of every unit, by kind and quantity; enabled
+    when polled; none for a named key or for a unit with no list."""
+    await setup_entry(hass, hub_entry, PLATFORMS)
+
+    pressure = registry_entry(entity_registry, "u51", "pressure_high")
+    assert pressure.entity_category is EntityCategory.DIAGNOSTIC
+    assert pressure.original_name == "High pressure"
+    assert pressure.disabled_by is None
+    assert pressure.options["sensor"] == {"suggested_display_precision": 0}
+    assert state_of(hass, pressure.entity_id) == "2710.0"  # MPa on the wire, shown in kPa
+    assert attributes_of(hass, pressure.entity_id) == {
+        "device_class": SensorDeviceClass.PRESSURE,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "unit_of_measurement": "kPa",
+        "friendly_name": "North yard High pressure",
+    }
+
+    superheat = entity_id_of(entity_registry, "u51", "superheat")
+    assert state_of(hass, superheat) == "18.5"
+    assert attributes_of(hass, superheat)["device_class"] == SensorDeviceClass.TEMPERATURE_DELTA
+    current = entity_id_of(entity_registry, "u51", "comp_current")
+    assert attributes_of(hass, current)["unit_of_measurement"] == "A"
+    assert state_of(hass, current) == "7.42"
+    hours = entity_id_of(entity_registry, "u51", "comp_hours")
+    assert attributes_of(hass, hours) == {
+        "unit_of_measurement": "h",
+        "friendly_name": "North yard Compressor run hours",
+    }
+    # A quantity word the integration does not know: a plain number.
+    duty = registry_entry(entity_registry, "u51", "comp_duty")
+    assert duty.original_device_class is None
+    assert duty.unit_of_measurement == "%"
+    step = entity_id_of(entity_registry, "u51", "fan_step")
+    assert state_of(hass, step) == "6.0"
+    assert "unit_of_measurement" not in attributes_of(hass, step)
+    assert state_of(hass, entity_id_of(entity_registry, "u51", "op_stage")) == "normal"
+    assert state_of(hass, entity_id_of(entity_registry, "u51", "model_code")) == "PX-80YA"
+    defrost = entity_id_of(entity_registry, "u51", "defrost", Platform.BINARY_SENSOR)
+    assert state_of(hass, defrost) == STATE_OFF
+    # Polled, with no value yet: unknown (rule 3).
+    oil = entity_id_of(entity_registry, "u51", "oil_recovery", Platform.BINARY_SENSOR)
+    assert state_of(hass, oil) == STATE_UNKNOWN
+    assert state_of(hass, entity_id_of(entity_registry, "u2", "pipe_temp")) == "31.0"
+    assert state_of(hass, entity_id_of(entity_registry, "u8", "pipe_temp")) == STATE_UNKNOWN
+    # Unit 7's equipment identity is 107: the unique ID follows it.
+    assert state_of(hass, entity_id_of(entity_registry, "u107", "liquid_pipe_temp")) == "17.5"
+
+    # Not polled when first seen: disabled by the integration.
+    for unit_key, key in (("u51", "lev1"), ("u52", "lev1"), ("u4", "remote_temp")):
+        entry = registry_entry(entity_registry, unit_key, key)
+        assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(entry.entity_id) is None
+
+    # Named keys keep their named entity (rule 2); unit 6 lists nothing.
+    entries = er.async_entries_for_config_entry(entity_registry, hub_entry.entry_id)
+    unique_ids = [e.unique_id for e in entries]
+    assert unique_ids.count(f"{HUB_ID}_u1_intake_temp") == 1
+    assert (
+        registry_entry(entity_registry, "u1", "intake_temp").translation_key == "room_temperature"
+    )
+    assert unique_ids.count(f"{HUB_ID}_u51_compressor_hz") == 1
+    named = registry_entry(entity_registry, "u51", "compressor_hz")
+    assert named.translation_key == "compressor_frequency"
+    assert not [u for u in unique_ids if u.startswith(f"{HUB_ID}_u6_") and "pipe" in u]
+    described = [e for e in entries if is_described(e)]
+    # 17 indoor units with 3 keys, 17 on unit 51 (not compressor_hz), 5 on unit 52.
+    assert len(described) == 17 * 3 + 17 + 5
+
+
+async def test_values_follow_the_stream(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    superheat = entity_id_of(entity_registry, "u51", "superheat")
+    stage = entity_id_of(entity_registry, "u51", "op_stage")
+    oil = entity_id_of(entity_registry, "u51", "oil_recovery", Platform.BINARY_SENSOR)
+    await mock_hook(hub, "obs", {"unit": 51, "key": "superheat", "value": "21.25"})
+    await mock_hook(hub, "obs", {"unit": 51, "key": "op_stage", "value": "defrost"})
+    await mock_hook(hub, "obs", {"unit": 51, "key": "oil_recovery", "value": "On"})
+    await wait_for(lambda: state_of(hass, oil) == STATE_ON)
+    assert state_of(hass, superheat) == "21.25"
+    assert state_of(hass, stage) == "defrost"
+    await mock_hook(hub, "obs", {"unit": 51, "key": "superheat", "value": "n/a"})
+    await mock_hook(hub, "obs", {"unit": 51, "key": "oil_recovery", "value": "maybe"})
+    await wait_for(lambda: state_of(hass, oil) == STATE_UNKNOWN)
+    assert state_of(hass, superheat) == STATE_UNKNOWN
+
+    # An invalid reading is unknown (8.2).
+    hub.controller.units[51].obs["op_stage"].value = "start"
+    original = hub.controller.msg_obs
+
+    def invalid(unit: Any, key: str) -> dict[str, Any]:
+        message = original(unit, key)
+        message["validity"] = "invalid"
+        return message
+
+    hub.controller.msg_obs = invalid  # type: ignore[method-assign]
+    hub.controller.publish(invalid(hub.controller.units[51], "op_stage"))
+    await wait_for(lambda: state_of(hass, stage) == STATE_UNKNOWN)
+
+    # A unit that is not reachable makes its described entities unavailable.
+    await mock_hook(hub, "reach", {"unit": 51})
+    await wait_for(lambda: state_of(hass, superheat) == STATE_UNAVAILABLE)
+    assert state_of(hass, oil) == STATE_UNAVAILABLE
+
+
+async def test_polled_enables_only_what_the_integration_disabled(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Rule 5: polled later true enables an entity disabled by the
+    integration, at once; a person's choice stands; polled false disables
+    nothing."""
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    coordinator = hub_entry.runtime_data
+    lev1 = registry_entry(entity_registry, "u51", "lev1").entity_id
+    low = registry_entry(entity_registry, "u51", "pressure_low").entity_id
+    voltage = registry_entry(entity_registry, "u51", "supply_voltage").entity_id
+    current = registry_entry(entity_registry, "u51", "comp_current").entity_id
+    # The person disables one the integration disabled, and enables another.
+    entity_registry.async_update_entity(low, disabled_by=er.RegistryEntryDisabler.USER)
+    entity_registry.async_update_entity(voltage, disabled_by=None)
+    # The person disables one that was enabled.
+    entity_registry.async_update_entity(current, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+
+    for key in ("lev1", "pressure_low", "comp_current"):
+        await mock_hook(hub, "reading/polled", {"unit": 51, "key": key, "polled": True})
+    await mock_hook(hub, "reading/polled", {"unit": 51, "key": "discharge_temp", "polled": False})
+    await mock_hook(hub, "reading/polled", {"unit": 51, "key": "supply_voltage", "polled": False})
+    await wait_for(lambda: hass.states.get(lev1) is not None)
+    assert state_of(hass, lev1) == STATE_UNKNOWN  # enabled at once, no value yet
+    assert hub_entry.runtime_data is coordinator  # without a reload of its own
+    assert registry_entry(entity_registry, "u51", "lev1").disabled_by is None
+    assert (
+        registry_entry(entity_registry, "u51", "pressure_low").disabled_by
+        is er.RegistryEntryDisabler.USER
+    )
+    assert (
+        registry_entry(entity_registry, "u51", "comp_current").disabled_by
+        is er.RegistryEntryDisabler.USER
+    )
+    assert registry_entry(entity_registry, "u51", "supply_voltage").disabled_by is None
+    discharge = registry_entry(entity_registry, "u51", "discharge_temp")
+    assert discharge.disabled_by is None
+    assert state_of(hass, discharge.entity_id) == "71.5"
+
+    # Home Assistant reloads the entry after an entity was enabled, as when a
+    # person enables one; the entities are the same after it.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))
+    await hass.async_block_till_done()
+    await wait_for(lambda: hub_entry.runtime_data is not coordinator)
+    assert hub_entry.state is ConfigEntryState.LOADED
+    await wait_for(lambda: hass.states.get(voltage) is not None)
+    assert state_of(hass, lev1) == STATE_UNKNOWN
+    assert hass.states.get(low) is None
+
+
+async def test_no_enabling_while_new_entities_are_disabled(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """With the entry's option to disable new entities, Home Assistant marks
+    every new entity disabled by the integration; the integration then
+    enables none, as it cannot tell its own from the person's choice."""
+    hass.config_entries.async_update_entry(hub_entry, pref_disable_new_entities=True)
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    pressure = registry_entry(entity_registry, "u51", "pressure_high")
+    assert pressure.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    crev = hub.controller.crev
+    await mock_hook(hub, "reading/polled", {"unit": 51, "key": "lev1", "polled": True})
+    await wait_for(lambda: hub_entry.runtime_data.data.common.crev != crev)
+    await hass.async_block_till_done()
+    lev1 = registry_entry(entity_registry, "u51", "lev1")
+    assert lev1.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+
+async def test_lists_change_without_a_reload(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """A key that joins a unit gets its entity, and a key that leaves loses
+    it and its registry entry, while the entry stays loaded."""
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    coordinator = hub_entry.runtime_data
+    gas = {"name": "Gas pipe temperature", "kind": "number", "unit": "°C",
+           "quantity": "temperature"}  # fmt: skip
+    await mock_hook(hub, "reading/add", {"unit": 4, "key": "gas_pipe_temp", "description": gas})
+    await mock_hook(hub, "obs", {"unit": 4, "key": "gas_pipe_temp", "value": "9.5"})
+    await wait_for(lambda: entity_id_of(entity_registry, "u4", "gas_pipe_temp") is not None)
+    gas_entity = entity_id_of(entity_registry, "u4", "gas_pipe_temp")
+    await wait_for(lambda: state_of(hass, gas_entity) == "9.5")
+    # A unit with no list gains one; a kind the integration does not know is text.
+    gauge = {"name": "Odd gauge", "kind": "gauge", "unit": "", "quantity": "dial"}
+    await mock_hook(hub, "reading/add", {"unit": 6, "key": "odd", "description": gauge})
+    await mock_hook(hub, "obs", {"unit": 6, "key": "odd", "value": "3 of 5"})
+    await wait_for(lambda: entity_id_of(entity_registry, "u6", "odd") is not None)
+    await wait_for(lambda: state_of(hass, entity_id_of(entity_registry, "u6", "odd")) == "3 of 5")
+
+    await mock_hook(hub, "reading/remove", {"unit": 4, "key": "gas_pipe_temp"})
+    await wait_for(lambda: entity_id_of(entity_registry, "u4", "gas_pipe_temp") is None)
+    assert hass.states.get(gas_entity or "") is None
+    assert hub_entry.runtime_data is coordinator
+    assert hub_entry.state is ConfigEntryState.LOADED
+
+    # A key that comes back gets its entity again.
+    await mock_hook(hub, "reading/add", {"unit": 4, "key": "gas_pipe_temp", "description": gas})
+    await wait_for(lambda: entity_id_of(entity_registry, "u4", "gas_pipe_temp") is not None)
+
+    # A key whose kind changes moves to the other platform (a firmware bug:
+    # rule 4 keeps a key's meaning).
+    described = hub.controller.descriptions
+    assert described is not None
+    next(d for d in described if d["key"] == "op_stage")["kind"] = "onoff"
+    hub.controller.readings_changed()
+    await wait_for(
+        lambda: entity_id_of(entity_registry, "u51", "op_stage", Platform.BINARY_SENSOR) is not None
+    )
+    assert entity_id_of(entity_registry, "u51", "op_stage") is None
+
+
+async def test_stale_entities_go_at_setup(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """A key that left while Home Assistant was not attached loses its
+    entity at the next setup; one polled meanwhile is enabled then."""
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    await mock_hook(hub, "reading/remove", {"unit": 52, "key": "defrost"})
+    await mock_hook(hub, "reading/polled", {"unit": 52, "key": "lev1", "polled": True})
+    assert await hass.config_entries.async_setup(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    assert entity_id_of(entity_registry, "u52", "defrost", Platform.BINARY_SENSOR) is None
+    assert entity_id_of(entity_registry, "u51", "defrost", Platform.BINARY_SENSOR) is not None
+    lev1 = registry_entry(entity_registry, "u52", "lev1")
+    assert lev1.disabled_by is None
+    assert state_of(hass, lev1.entity_id) == STATE_UNKNOWN
+
+
+async def test_a_controller_without_descriptions(
+    hass: HomeAssistant, single_entry: MockConfigEntry, entity_registry: er.EntityRegistry
+) -> None:
+    """The one-unit fixture sends no `readings`: only the named entities."""
+    await setup_entry(hass, single_entry, PLATFORMS)
+    entries = er.async_entries_for_config_entry(entity_registry, single_entry.entry_id)
+    assert entries
+    assert not [e for e in entries if is_described(e)]
+
+
+def reading(
+    quantity: Quantity, unit: str, kind: ReadingKind = ReadingKind.NUMBER
+) -> DescribedReading:
+    return DescribedReading(
+        ReadingDescription("k", "K", kind, unit, quantity, quantity.value), polled=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("quantity", "unit", "expected"),
+    [
+        (Quantity.TEMPERATURE, "", (SensorDeviceClass.TEMPERATURE, "°C", True, 1, 1)),
+        (Quantity.ROOM_TEMPERATURE, "°F", (SensorDeviceClass.TEMPERATURE, "°F", True, 1, 1)),
+        (Quantity.TEMPERATURE, "deg", (None, "deg", True, 1, 1)),
+        (Quantity.TEMPERATURE_DELTA, "K", (SensorDeviceClass.TEMPERATURE_DELTA, "K", True, 1, 1)),
+        (Quantity.FREQUENCY, "Hz", (SensorDeviceClass.FREQUENCY, "Hz", True, 0, 1)),
+        (Quantity.VOLTAGE, "V", (SensorDeviceClass.VOLTAGE, "V", True, 0, 1)),
+        (Quantity.CURRENT, "", (SensorDeviceClass.CURRENT, "A", True, 1, 1)),
+        (Quantity.PRESSURE, "MPa", (SensorDeviceClass.PRESSURE, "kPa", True, 0, 1000)),
+        (Quantity.PRESSURE, "bar", (SensorDeviceClass.PRESSURE, "bar", True, 2, 1)),
+        (Quantity.PRESSURE, "Pa", (SensorDeviceClass.PRESSURE, "Pa", True, None, 1)),
+        (Quantity.PRESSURE, "Torr", (None, "Torr", True, None, 1)),
+        (Quantity.PRESSURE, "", (None, None, True, None, 1)),
+        (Quantity.PERCENT, "", (None, "%", True, 0, 1)),
+        (Quantity.PULSE, "", (None, None, False, 0, 1)),
+        (Quantity.STEP, "step", (None, "step", False, 0, 1)),
+        (Quantity.NUMBER, "h", (None, "h", False, None, 1)),
+        (Quantity.NUMBER, "", (None, None, False, None, 1)),
+    ],
+)
+def test_quantity_to_metadata(
+    quantity: Quantity,
+    unit: str,
+    expected: tuple[SensorDeviceClass | None, str | None, bool, int | None, int],
+) -> None:
+    """As the firmware's MQTT discovery maps them; pressure in MPa as kPa."""
+    meta = sensor_meta(reading(quantity, unit))
+    device_class, shown_unit, measurement, precision, scale = expected
+    assert meta.device_class == device_class
+    assert meta.unit == shown_unit
+    assert (meta.state_class is SensorStateClass.MEASUREMENT) is measurement
+    assert meta.precision == precision
+    assert meta.scale == Decimal(scale)

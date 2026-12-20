@@ -70,6 +70,36 @@ with one unit is one device.
 A unit shows only the readings it sends. Power and energy sensors show for
 units that send them.
 
+### Service readings
+
+A controller can also describe the other readings that it decodes from each
+unit, for example pipe temperatures, pressures, valve positions and
+compressor current. The list comes from the controller's firmware, so it
+grows when the firmware learns more about a unit. A controller with older
+firmware sends no list, and then only the entities above show.
+
+- Each described reading of a unit is a diagnostic sensor. A reading that
+  is on or off is a diagnostic binary sensor.
+- The controller names these entities in English. Home Assistant does not
+  translate the names.
+- A reading that the controller reads now is enabled. A reading that the
+  controller does not read now is disabled. The controller reads some
+  readings only when you turn on more detailed polling in its settings.
+- When the controller starts to read a disabled reading, Home Assistant
+  enables its entity. About 30 seconds later, Home Assistant loads the
+  integration again, as it does when you enable an entity yourself.
+- Home Assistant does not change an entity that you enabled or disabled
+  yourself, and it does not disable an entity when the controller stops
+  reading it.
+- If you turned off **Enable newly added entities** in the system options
+  of the controller's entry, all new service readings are disabled, and
+  Home Assistant does not enable them. Enable the entities that you want.
+- A reading with no value yet shows as unknown.
+- Pressures show in kPa or in the pressure unit of your Home Assistant.
+  Temperatures show with one decimal.
+- When a reading leaves the controller's list, for example after a firmware
+  update, Home Assistant removes its entity.
+
 ### Supported functions
 
 The climate entity of a zone can:
@@ -137,6 +167,9 @@ automation:
   zone shows two times. Turn off MQTT discovery on the controller, or
   disable the MQTT entities.
 - Home Assistant sends one command at a time to a controller.
+- A service reading has the name that the controller gives it, in English.
+  The controller does not send the display precision or the words that a
+  reading can show, so Home Assistant shows such a reading as plain text.
 
 ## Troubleshooting
 

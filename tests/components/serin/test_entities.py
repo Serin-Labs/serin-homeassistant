@@ -56,10 +56,10 @@ async def test_new_reading_adds_sensor(
     assert state_of(hass, "sensor.kitchen_power") is None
     await mock_hook(hub, "obs", {"unit": 4, "key": "power_w", "value": "812"})
     await wait_for(lambda: state_of(hass, "sensor.kitchen_power") == "812.0")
-    # A key the Common API does not name makes no entity.
-    await mock_hook(hub, "obs", {"unit": 4, "key": "liquid_pipe_temp", "value": "30"})
+    # A key neither named nor described makes no entity.
+    await mock_hook(hub, "obs", {"unit": 4, "key": "service_counter", "value": "30"})
     await hass.async_block_till_done()
-    assert not [s for s in hass.states.async_entity_ids() if "liquid" in s]
+    assert not [s for s in hass.states.async_entity_ids() if "service" in s]
 
 
 async def test_sensor_follows_unit(

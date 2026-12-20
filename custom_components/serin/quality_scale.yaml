@@ -17,8 +17,10 @@ rules:
   dependency-transparency:
     status: todo
     comment: >
-      aioserin is built in this repository and is not on PyPI yet; it is
-      published from a public CI job with the first release.
+      aioserin is built in this public repository and published to PyPI by
+      .github/workflows/publish.yml on a tag aioserin-v<version>. The
+      manifest pins 0.2.0, which is published after the pull request that
+      made it is merged.
   docs-actions:
     status: exempt
     comment: The integration registers no actions of its own.
@@ -65,11 +67,23 @@ rules:
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases: done
-  dynamic-devices: done
+  dynamic-devices:
+    status: done
+    comment: >
+      Units and zones that come or go set the entry up again; service
+      readings that come or go add and remove their entities without it.
   entity-category: done
   entity-device-class: done
-  entity-disabled-by-default: done
-  entity-translations: done
+  entity-disabled-by-default:
+    status: done
+    comment: >
+      Running, and each service reading the controller does not read now.
+  entity-translations:
+    status: done
+    comment: >
+      Every entity name the integration knows is translated. The service
+      readings a controller describes (contract 7.7) are named by the
+      controller in English, as the integration cannot know them.
   exception-translations: done
   icon-translations: done
   reconfiguration-flow: done

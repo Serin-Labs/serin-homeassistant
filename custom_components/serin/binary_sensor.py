@@ -10,12 +10,13 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import CONTROLLER, SerinConfigEntry, SerinCoordinator, unit_subject
-from .entity import SerinEntity, SerinUnitEntity
+from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity
+from .readings import described_entities
 
 PARALLEL_UPDATES = 0
 
@@ -80,8 +81,9 @@ async def async_setup_entry(
     entry: SerinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """The controller's issue, each unit's issues, and a binary sensor for
-    each on/off reading a unit sends."""
+    """The controller's issue, each unit's issues, a binary sensor for each
+    named on/off reading a unit sends, and one for each described ``onoff``
+    reading (7.7)."""
     coordinator = entry.runtime_data
     data = coordinator.data
     entities: list[BinarySensorEntity] = [SerinIssue(coordinator, None, BUS_DOWN)]
@@ -94,7 +96,7 @@ async def async_setup_entry(
 
     @callback
     def add_new() -> None:
-        new: list[SerinReadingBinary] = []
+        new: list[BinarySensorEntity] = []
         data = coordinator.data
         for addr in data.topology.units:
             readings = data.state.readings.get(addr, {})
@@ -104,6 +106,10 @@ async def async_setup_entry(
                     new.append(
                         SerinReadingBinary(coordinator, data.common.units[addr], description)
                     )
+        for wanted in described_entities(data).values():
+            if wanted.platform is Platform.BINARY_SENSOR and coordinator.claim_described(wanted):
+                unit = data.common.units[wanted.addr]
+                new.append(SerinDescribedBinary(coordinator, unit, wanted.reading))
         if new:
             async_add_entities(new)
 
@@ -138,6 +144,17 @@ class SerinReadingBinary(SerinUnitEntity, BinarySensorEntity):
             return None
         reading = self.coordinator.data.state.reading(self.addr, ReadingKey.FAULT)
         return {"fault_code": reading.value if reading is not None and reading.value else None}
+
+
+class SerinDescribedBinary(SerinReadingEntity, BinarySensorEntity):
+    """One described ``onoff`` reading of one unit (7.7), compared without
+    case (S13); unknown with no value yet."""
+
+    @property
+    @override
+    def is_on(self) -> bool | None:
+        reading = self._reading
+        return reading.is_on if reading is not None else None
 
 
 class SerinIssue(SerinEntity, BinarySensorEntity):
