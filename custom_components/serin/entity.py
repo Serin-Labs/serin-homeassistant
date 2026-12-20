@@ -5,7 +5,9 @@ from functools import wraps
 from typing import Any, Concatenate, override
 
 from aioserin import (
+    DescribedReading,
     NotSentCategory,
+    ObsMessage,
     SerinAuthenticationError,
     SerinCommandBusyError,
     SerinCommandNotSentError,
@@ -20,12 +22,20 @@ from aioserin import (
     Unit,
     Zone,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import CONTROLLER, SerinCoordinator, unit_subject, zone_subject
+from .coordinator import (
+    CONTROLLER,
+    SerinCoordinator,
+    reach_subject,
+    reading_subject,
+    unit_subject,
+    zone_subject,
+)
 
 
 class SerinEntity(CoordinatorEntity[SerinCoordinator]):
@@ -77,6 +87,38 @@ class SerinUnitEntity(SerinEntity):
     @override
     def available(self) -> bool:
         return super().available and self.coordinator.data.state.unit_available(self.addr)
+
+
+class SerinReadingEntity(SerinUnitEntity):
+    """An entity of one described reading of one unit (contract 7.7): a
+    diagnostic entity named by the controller, enabled when first seen with
+    ``polled`` true. Its messages are its own reading's and the unit's
+    ``unit`` messages, so a unit's many readings do not wake each other."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: SerinCoordinator, unit: Unit, reading: DescribedReading
+    ) -> None:
+        super().__init__(coordinator, unit, reading.key)
+        self._subject = reading_subject(unit.addr, reading.key)
+        self.key = reading.key
+        # The controller's English name; the integration cannot know it (7.7).
+        self._attr_name = reading.description.name
+        self._attr_entity_registry_enabled_default = reading.polled
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.async_add_subject_listener(
+                reach_subject(self.addr), self._handle_coordinator_update
+            )
+        )
+
+    @property
+    def _reading(self) -> ObsMessage | None:
+        return self.coordinator.data.state.reading(self.addr, self.key)
 
 
 class SerinZoneEntity(SerinEntity):

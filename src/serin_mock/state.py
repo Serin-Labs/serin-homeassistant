@@ -58,6 +58,8 @@ class Unit:
     obs: dict[str, Reading]
     action_override: str | None = None
     action_overridden: bool = False
+    #: Described keys with `polled` (7.7); None: the member is not sent.
+    readings: list[JSON] | None = None
 
     def constraint(self, kind: str) -> JSON | None:
         for element in self.constraints:
@@ -215,6 +217,9 @@ class Controller:
         self.outcome_ctr = 0
         self.restarting = False
         self.on_crev: list[Callable[[], None]] = []
+        # 7.7: the top-level descriptions; None: the member is not sent.
+        described = fixture.get("readings")
+        self.descriptions: list[JSON] | None = copy.deepcopy(described) if described else None
 
         now = self.started
         self.units: dict[int, Unit] = {}
@@ -230,6 +235,7 @@ class Controller:
                 constraints=copy.deepcopy(u["constraints"]),
                 reach=u["reach"],
                 obs={},
+                readings=copy.deepcopy(u["readings"]) if "readings" in u else None,
             )
             for key, value in u.get("obs", {}).items():
                 self.seq += 1
@@ -332,6 +338,8 @@ class Controller:
             if unit.cls == "O":
                 doc["name"] = unit.name or ""
             doc["constraints"] = self.render_constraints(unit)
+            if unit.readings is not None:
+                doc["readings"] = copy.deepcopy(unit.readings)  # 7.7
             units.append(doc)
         zones = []
         for zone in self.zones.values():
@@ -348,13 +356,16 @@ class Controller:
                     "constraints": self.zone_constraints(zone),
                 }
             )
-        return {
+        doc = {
             "common": {"version": COMMON_VERSION, "crev": self.crev},
             "device": copy.deepcopy(self.device),
             "name": self.name,
             "units": units,
             "zones": zones,
         }
+        if self.descriptions is not None:
+            doc["readings"] = copy.deepcopy(self.descriptions)  # 7.7
+        return doc
 
     def txt(self) -> dict[str, str]:
         record = {"txtvers": "1", "api": "1"}
@@ -651,6 +662,48 @@ class Controller:
         self.bump_crev()
         # 7.6: the at-once boundary carries the news; no zone or unit message.
         self.publish_boundary("heartbeat")  # S18
+
+    def set_polled(self, addr: int, key: str, polled: bool) -> None:
+        """A person changed detailed polling: one key's `polled` (7.7). Moves `crev`."""
+        for element in self.units[addr].readings or []:
+            if element["key"] == key:
+                element["polled"] = polled
+                break
+        else:
+            raise KeyError(f"unit {addr} carries no described key {key!r}")
+        self.readings_changed()
+
+    def add_described(
+        self, addr: int, key: str, polled: bool, description: JSON | None = None
+    ) -> None:
+        """A unit can carry one more described key, as after a firmware update
+        (7.7). The description joins the top level unless it is there."""
+        if self.descriptions is None:
+            self.descriptions = []
+        if not any(d["key"] == key for d in self.descriptions):
+            if description is None:
+                raise KeyError(f"no description of {key!r}")
+            self.descriptions.append({**copy.deepcopy(description), "key": key})
+        unit = self.units[addr]
+        if unit.readings is None:
+            unit.readings = []
+        if not any(r["key"] == key for r in unit.readings):
+            unit.readings.append({"key": key, "polled": polled})
+        self.readings_changed()
+
+    def remove_described(self, addr: int, key: str) -> None:
+        """A key leaves a unit's list (7.7 rule 4: a decode that was wrong);
+        its description goes when no unit carries it."""
+        unit = self.units[addr]
+        unit.readings = [r for r in unit.readings or [] if r["key"] != key]
+        carried = any(r["key"] == key for u in self.units.values() for r in u.readings or [])
+        if not carried and self.descriptions is not None:
+            self.descriptions = [d for d in self.descriptions if d["key"] != key]
+        self.readings_changed()
+
+    def readings_changed(self) -> None:
+        self.bump_crev()
+        self.publish_boundary("heartbeat")  # S18; the boundary carries the news (7.6)
 
     def revoke_subscribers(self, matches: Callable[[str | None], bool]) -> None:
         for subscriber in list(self.subscribers):

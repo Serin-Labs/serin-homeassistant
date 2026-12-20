@@ -57,14 +57,13 @@ pip install --no-deps -e . -e packages/aioserin
 
 mypy custom_components/serin $(git ls-files 'tests/components/*.py')
 pytest -c tests/components/pytest.ini --rootdir . tests/components \
-  --cov=custom_components.serin --cov-report=term-missing --cov-fail-under=95
+  --cov=custom_components.serin --cov-report=term-missing --cov-fail-under=100
 ```
 
 These are the steps of `.github/workflows/ci.yml`, which runs them on every
 pull request and every push to `main`; it also runs the integration's tests
 on the oldest Home Assistant release `hacs.json` names, and Home Assistant's
-own validation (hassfest) and, once the repository is public, the
-Marketplace's (the HACS action refuses private repositories). `pytest` includes a run
+own validation (hassfest) and the Marketplace's (HACS). `pytest` includes a run
 of the conformance suite against four mocks (the two fixtures, each in mode
 `token` and mode `none`), with the command check on.
 

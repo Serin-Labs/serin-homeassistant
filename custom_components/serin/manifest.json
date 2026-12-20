@@ -19,7 +19,7 @@
     "aioserin"
   ],
   "requirements": [
-    "aioserin==0.1.0"
+    "aioserin==0.2.0"
   ],
   "version": "0.1.0",
   "zeroconf": [

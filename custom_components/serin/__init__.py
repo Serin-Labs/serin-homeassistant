@@ -34,6 +34,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SerinConfigEntry) -> boo
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     coordinator.async_register_controller()
+    # Before the platforms, so a described reading enabled now gets its
+    # entity at once and a stale one is gone (contract 7.7).
+    coordinator.async_sync_described()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_remove_stale_devices()
     return True

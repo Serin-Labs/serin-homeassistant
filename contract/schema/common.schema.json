@@ -17,7 +17,12 @@
     "device": {"$ref": "#/$defs/device"},
     "name": {"type": "string", "minLength": 1},
     "units": {"type": "array", "items": {"$ref": "#/$defs/unit"}},
-    "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}}
+    "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}},
+    "readings": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/reading_description"},
+      "description": "optional: one description per described key, each key once (7.7)"
+    }
   },
   "$defs": {
     "device": {
@@ -51,7 +56,12 @@
         "model": {"type": "string", "minLength": 1, "description": "optional: only when the firmware has a name for the unit"},
         "zone_id": {"type": ["string", "null"], "pattern": "^z[0-9]+$"},
         "name": {"type": "string"},
-        "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}}
+        "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}},
+        "readings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/unit_reading"},
+          "description": "optional: the described keys this unit can carry (7.7)"
+        }
       },
       "if": {"properties": {"cls": {"const": "I"}}},
       "then": {"required": ["constraints"]}
@@ -85,6 +95,29 @@
           },
           "description": "A zone never lists filter_reset (owner ruling R3)."
         }
+      }
+    },
+    "reading_description": {
+      "type": "object",
+      "required": ["key", "name", "kind", "unit", "quantity"],
+      "properties": {
+        "key": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1, "description": "English; the entity's name"},
+        "kind": {"type": "string", "minLength": 1, "description": "number, onoff, enum or text"},
+        "unit": {"type": "string", "description": "the unit of the value on the stream, or empty"},
+        "quantity": {
+          "type": "string",
+          "minLength": 1,
+          "description": "room_temperature, temperature, temperature_delta, frequency, voltage, current, pressure, percent, pulse, step, number, boolean or text; a client treats another word as number or text by kind"
+        }
+      }
+    },
+    "unit_reading": {
+      "type": "object",
+      "required": ["key", "polled"],
+      "properties": {
+        "key": {"type": "string", "minLength": 1},
+        "polled": {"type": "boolean"}
       }
     },
     "range": {

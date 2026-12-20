@@ -29,9 +29,11 @@ from aioserin import (
     ZoneMessage,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import (
@@ -41,6 +43,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
+from .readings import NAMED_KEYS, Described, described_entities
 from .topology import Topology
 
 type SerinConfigEntry = ConfigEntry[SerinCoordinator]
@@ -55,6 +58,16 @@ def unit_subject(addr: int) -> str:
 
 def zone_subject(zone_id: str) -> str:
     return f"zone:{zone_id}"
+
+
+def reach_subject(addr: int) -> str:
+    """A unit's ``unit`` messages only: its reach, not its readings."""
+    return f"reach:{addr}"
+
+
+def reading_subject(addr: int, key: str) -> str:
+    """One described reading of one unit (7.7)."""
+    return f"reading:{addr}:{key}"
 
 
 ISSUE_DEFS = frozenset(d.value for d in IssueDef)
@@ -89,6 +102,9 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self._subject_listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._entity_adders: list[CALLBACK_TYPE] = []
         self._seen_readings: set[tuple[int, str]] = set()
+        #: Described readings (7.7) whose entity the platforms have made:
+        #: ``(platform, addr, key)``.
+        self._described_made: set[tuple[Platform, int, str]] = set()
         self._ready = False
         self._remove_listener: CALLBACK_TYPE | None = None
         #: The stream stopped because another device answers at the entry's
@@ -205,6 +221,68 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         return remove
 
     @callback
+    def claim_described(self, wanted: Described) -> bool:
+        """``True`` once for each described reading whose entity a platform
+        is to make; again after its entity was removed, or enabled by
+        :meth:`async_sync_described`."""
+        tag = (wanted.platform, wanted.addr, wanted.key)
+        if tag in self._described_made:
+            return False
+        self._described_made.add(tag)
+        return True
+
+    @callback
+    def async_sync_described(self) -> None:
+        """Bring the entity registry in line with the described readings of
+        the static read (7.7, rule 5):
+
+        - remove the entity of a key that left a unit's list (rule 4), or of
+          a unit whose readings the controller no longer describes;
+        - enable an entity that this integration disabled (``disabled_by``
+          integration, because the key was not polled when first seen) once
+          its key is polled. An entity the person enabled or disabled is not
+          changed, and none is disabled when ``polled`` becomes false. While
+          the entry's system option disables new entities, Home Assistant
+          also marks them disabled by the integration; then none is enabled,
+          as the two cannot be told apart.
+
+        Home Assistant reloads the entry about 30 s after an entity is
+        enabled, as it does when a person enables one; the platforms make the
+        enabled entity at once, so it does not wait for that reload.
+        """
+        registry = er.async_get(self.hass)
+        wanted = described_entities(self.data)
+        may_enable = not self.config_entry.pref_disable_new_entities
+        prefixes = {
+            f"{self.device_id}_{unit_key}_": addr
+            for addr, unit_key in self.data.topology.unit_keys.items()
+        }
+        for entry in er.async_entries_for_config_entry(registry, self.config_entry.entry_id):
+            if entry.domain not in (Platform.SENSOR, Platform.BINARY_SENSOR):
+                continue
+            found = _described_key(entry.unique_id, prefixes)
+            if found is None:
+                continue
+            addr, key = found
+            tag = (Platform(entry.domain), addr, key)
+            item = wanted.get((addr, key))
+            if item is None or item.platform != entry.domain:
+                LOGGER.debug("Removing %s: the controller no longer lists it", entry.entity_id)
+                registry.async_remove(entry.entity_id)
+                self._described_made.discard(tag)
+            elif (
+                may_enable
+                and item.reading.polled
+                and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            ):
+                LOGGER.debug("Enabling %s: the controller now reads it", entry.entity_id)
+                registry.async_update_entity(entry.entity_id, disabled_by=None)
+                self._described_made.discard(tag)
+        # Forget a key no longer listed, so it gets its entity again when it
+        # comes back.
+        self._described_made &= {(item.platform, addr, key) for (addr, key), item in wanted.items()}
+
+    @callback
     def _notify(self, subject: str) -> None:
         for update in list(self._subject_listeners.get(subject, ())):
             update()
@@ -253,6 +331,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             return
         self.data = new
         self._update_registry()
+        self.async_sync_described()
         self.async_update_listeners()
         self._add_entities()
 
@@ -266,8 +345,12 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 if (addr, key) not in self._seen_readings:
                     self._seen_readings.add((addr, key))
                     self._add_entities()
+            case ObsMessage(unit=addr, key=key) if key in self.data.common.readings:
+                # A described reading wakes only its own entity (7.7).
+                self._notify(reading_subject(addr, key))
             case UnitMessage(addr=addr):
                 self._notify(unit_subject(addr))
+                self._notify(reach_subject(addr))
                 for zone in self.data.common.zones.values():
                     if addr in zone.member_addrs:
                         self._notify(zone_subject(zone.id))
@@ -462,6 +545,16 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             LOGGER.debug("Zone %s did not report mode %s in time", zone_id, mode)
         finally:
             remove()
+
+
+def _described_key(unique_id: str, prefixes: dict[str, int]) -> tuple[int, str] | None:
+    """The unit and key of a described reading's unique ID
+    (``<device_id>_<unit key>_<key>``); ``None`` for any other entity."""
+    for prefix, addr in prefixes.items():
+        if unique_id.startswith(prefix):
+            key = unique_id[len(prefix) :]
+            return None if key in NAMED_KEYS else (addr, key)
+    return None
 
 
 def zone_number(zone_id: str) -> str:

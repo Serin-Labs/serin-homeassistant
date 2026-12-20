@@ -53,6 +53,10 @@ REPLAY_ORDER = ["device", "zone", "unit", "obs", "seen", "cond", "boundary"]
 LIVE_UNIT_MEMBERS = ("reach", "climate_action", "operating_status", "status", "fault")
 LIVE_ZONE_MEMBERS = ("shown", "members_differ")
 MODE_MEMBERS = ("range", "reported_range")
+# Described readings (7.7): the kinds. Any key may be listed, named keys too
+# (rule 2); which values are a unit's settings is the firmware's judgement and
+# is not checked.
+READING_KINDS = ("number", "onoff", "enum", "text")
 
 
 @cache
@@ -167,6 +171,44 @@ def range_findings(rng: JSON, step: Any, where: str, name: str) -> list[str]:
     return out
 
 
+def check_readings(doc: JSON) -> list[str]:
+    """Described readings (7.7): every key on a unit is described at the top,
+    each key once in each list, and a known `kind`."""
+    out: list[str] = []
+    top = doc.get("readings")
+    described: set[str] = set()
+    if isinstance(top, list):
+        for element in top:
+            if not isinstance(element, dict) or not isinstance(element.get("key"), str):
+                continue  # the schema reports it
+            key = element["key"]
+            where = f"common/readings/{key}"
+            if key in described:
+                out.append(f"{where}: described twice (7.7: each key once)")
+            described.add(key)
+            kind = element.get("kind")
+            if isinstance(kind, str) and kind not in READING_KINDS:
+                out.append(f"{where}: kind {kind!r} is not one of {', '.join(READING_KINDS)}")
+    for unit in doc.get("units") or []:
+        if not isinstance(unit, dict) or not isinstance(unit.get("readings"), list):
+            continue
+        where = f"common/units/{unit.get('addr')}/readings"
+        listed: set[str] = set()
+        for element in unit["readings"]:
+            key = element.get("key") if isinstance(element, dict) else None
+            if not isinstance(key, str):
+                continue  # the schema reports it
+            if key in listed:
+                out.append(f"{where}: lists {key!r} twice (7.7: each key once)")
+            listed.add(key)
+            if key not in described:
+                out.append(
+                    f"{where}: lists {key!r}, which the top-level readings do not describe "
+                    "(7.7 rule 5)"
+                )
+    return out
+
+
 def draft_finding(version: int) -> str:
     return (
         f"common: the host serves a draft (common.version {version}), not version "
@@ -199,6 +241,7 @@ def check_common(doc: Any) -> list[str]:
     )
     if isinstance(update, dict) and update.get("state") not in UPDATE_STATES:
         out.append(f"common/device/update: state {update.get('state')!r} is not a known word")
+    out += check_readings(doc)
     units = {u.get("addr"): u for u in doc.get("units") or [] if isinstance(u, dict)}
     zones = {z.get("id"): z for z in doc.get("zones") or [] if isinstance(z, dict)}
     for addr, unit in units.items():
@@ -291,14 +334,29 @@ def check_replay_order(kinds: list[str]) -> list[str]:
     return out
 
 
-def check_obs_value(msg: JSON, unit: JSON | None) -> list[str]:
+def described_kinds(common: Any) -> dict[str, str]:
+    """Described key to its `kind` (7.7)."""
+    top = common.get("readings") if isinstance(common, dict) else None
+    if not isinstance(top, list):
+        return {}
+    return {
+        d["key"]: str(d.get("kind"))
+        for d in top
+        if isinstance(d, dict) and isinstance(d.get("key"), str)
+    }
+
+
+def check_obs_value(
+    msg: JSON, unit: JSON | None, described: dict[str, str] | None = None
+) -> list[str]:
     key, value = msg.get("key"), msg.get("value")
     where = f"stream obs unit {msg.get('unit')} {key}"
     if not isinstance(value, str):
         return []
-    if key in NUMERIC_KEYS and not NUMBER.match(value):
+    kind = (described or {}).get(key) if isinstance(key, str) else None
+    if (key in NUMERIC_KEYS or kind == "number") and not NUMBER.match(value):
         return [f"{where}: value {value!r} is not decimal text"]
-    if key in ONOFF_KEYS and value.lower() not in ("on", "off"):
+    if (key in ONOFF_KEYS or kind == "onoff") and value.lower() not in ("on", "off"):
         return [f"{where}: value {value!r} is not on or off"]
     if key == "mode" and value not in MODE_READINGS:
         return [f"{where}: value {value!r} is not a mode word"]
@@ -339,6 +397,7 @@ def check_capture(messages: list[JSON], replay_end: int | None, common: Any) -> 
     units = {u.get("addr"): u for u in common.get("units") or [] if isinstance(u, dict)}
     zones = {z.get("id"): z for z in common.get("zones") or [] if isinstance(z, dict)}
     equipment = {u.get("equipment_id") for u in units.values()}
+    described = described_kinds(common)
     seen_units = [m.get("addr") for m in replay if m.get("t") == "unit"]
     seen_zones = [m.get("id") for m in replay if m.get("t") == "zone"]
     for addr in units:
@@ -367,7 +426,7 @@ def check_capture(messages: list[JSON], replay_end: int | None, common: Any) -> 
             unit = units.get(msg.get("unit"))
             if unit is None:
                 out.append(f"stream obs: unit {msg.get('unit')} is not in /common")
-            out += check_obs_value(msg, unit)
+            out += check_obs_value(msg, unit, described)
         if t == "cond":
             subject = msg.get("subject")
             unit_def = msg.get("def") in ("unit_unreachable", "unit_fault_recorded")

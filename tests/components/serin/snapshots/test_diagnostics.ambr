@@ -251,6 +251,8 @@
         }),
       ]),
     }),
+    'described': dict({
+    }),
     'entry': dict({
       'data': dict({
         'host': '**REDACTED**',

@@ -15,6 +15,7 @@ await controller.set_setpoint("z1", 22.5)
 from .client import SerinClient, make_request_id, problem_slug, token_name_for
 from .const import (
     COMMON_API_VERSION,
+    READING_KEYS,
     SUBPROTOCOL,
     TOKEN_SCOPES,
     AuthMode,
@@ -24,8 +25,10 @@ from .const import (
     NotSentCategory,
     ObsStatus,
     Outcome,
+    Quantity,
     Reach,
     ReadingKey,
+    ReadingKind,
     UnitClass,
     UpdateState,
     Validity,
@@ -75,6 +78,7 @@ from .models import (
     CondMessage,
     Constraint,
     Constraints,
+    DescribedReading,
     Device,
     DeviceMessage,
     MintedToken,
@@ -82,12 +86,14 @@ from .models import (
     OutcomeMessage,
     ProbeResult,
     Range,
+    ReadingDescription,
     SeenMessage,
     SetpointBandConstraint,
     SetpointConstraint,
     StreamMessage,
     Unit,
     UnitMessage,
+    UnitReading,
     UnknownMessage,
     UpdateInfo,
     Zone,
@@ -99,11 +105,12 @@ from .models import (
 )
 from .state import LiveState
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "COMMON_API_VERSION",
     "DHCP_MATCHERS",
+    "READING_KEYS",
     "SUBPROTOCOL",
     "TOKEN_SCOPES",
     "ZEROCONF_MATCHER",
@@ -115,6 +122,7 @@ __all__ = [
     "CondMessage",
     "Constraint",
     "Constraints",
+    "DescribedReading",
     "Device",
     "DeviceMessage",
     "Event",
@@ -131,9 +139,12 @@ __all__ = [
     "Outcome",
     "OutcomeMessage",
     "ProbeResult",
+    "Quantity",
     "Range",
     "Reach",
+    "ReadingDescription",
     "ReadingKey",
+    "ReadingKind",
     "SeenMessage",
     "SerinApiError",
     "SerinAuthError",
@@ -176,6 +187,7 @@ __all__ = [
     "Unit",
     "UnitClass",
     "UnitMessage",
+    "UnitReading",
     "UnknownMessage",
     "UpdateInfo",
     "UpdateState",

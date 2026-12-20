@@ -5,8 +5,10 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_HOST, CONF_TOKEN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .coordinator import SerinConfigEntry
+from .readings import described_entities
 
 TO_REDACT = {CONF_HOST, CONF_TOKEN, "device_id", "unique_id", "name", "title"}
 
@@ -18,6 +20,18 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data
     controller = coordinator.controller
     state = coordinator.data.state
+    common = coordinator.data.common
+    registry = er.async_get(hass)
+    described: dict[int, dict[str, dict[str, Any]]] = {}
+    for (addr, key), item in described_entities(coordinator.data).items():
+        unique_id = f"{coordinator.device_id}_{coordinator.data.topology.unit_keys[addr]}_{key}"
+        entity_id = registry.async_get_entity_id(item.platform, entry.domain, unique_id)
+        registry_entry = registry.async_get(entity_id) if entity_id is not None else None
+        described.setdefault(addr, {})[key] = {
+            "polled": item.reading.polled,
+            "platform": item.platform,
+            "disabled_by": registry_entry.disabled_by if registry_entry is not None else None,
+        }
     return {
         "entry": async_redact_data(
             {"data": dict(entry.data), "title": entry.title, "unique_id": entry.unique_id},
@@ -47,10 +61,13 @@ async def async_get_config_entry_diagnostics(
                     "status": reading.status,
                 }
                 for key, reading in readings.items()
-                if reading.known
+                if reading.known or key in common.readings
             }
             for addr, readings in state.readings.items()
         },
+        # Described readings (7.7): each unit's entities and why they are
+        # enabled or not.
+        "described": described,
         "issues": [
             {
                 "def": issue.def_,

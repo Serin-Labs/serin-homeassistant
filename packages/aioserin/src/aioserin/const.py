@@ -199,6 +199,41 @@ class ReadingKey(StrEnum):
 READING_KEYS: Final = frozenset(k.value for k in ReadingKey)
 
 
+class ReadingKind(StrEnum):
+    """A described reading's ``kind`` (contract 7.7)."""
+
+    NUMBER = "number"
+    ONOFF = "onoff"
+    ENUM = "enum"
+    TEXT = "text"
+    #: A word this library does not know; a client shows the value as text.
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def _missing_(cls, value: object) -> ReadingKind:
+        return cls.UNKNOWN
+
+
+class Quantity(StrEnum):
+    """What a described reading measures (contract 7.7). A word this library
+    does not know is :attr:`NUMBER` for a ``number`` reading and
+    :attr:`TEXT` otherwise (:attr:`BOOLEAN` for ``onoff``)."""
+
+    ROOM_TEMPERATURE = "room_temperature"
+    TEMPERATURE = "temperature"
+    TEMPERATURE_DELTA = "temperature_delta"
+    FREQUENCY = "frequency"
+    VOLTAGE = "voltage"
+    CURRENT = "current"
+    PRESSURE = "pressure"
+    PERCENT = "percent"
+    PULSE = "pulse"
+    STEP = "step"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+    TEXT = "text"
+
+
 class IssueDef(StrEnum):
     """The issue definitions of the Common API (contract 11.1)."""
 

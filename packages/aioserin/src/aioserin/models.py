@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
@@ -25,7 +25,9 @@ from .const import (
     NotSentCategory,
     ObsStatus,
     Outcome,
+    Quantity,
     Reach,
+    ReadingKind,
     UnitClass,
     UpdateState,
     Validity,
@@ -288,6 +290,107 @@ class Constraints(Mapping[str, Constraint]):
 
 
 @dataclass(frozen=True, slots=True)
+class ReadingDescription:
+    """One described reading at the top of the static read (contract 7.7)."""
+
+    key: str
+    #: The reading's name in English: an entity's name, not translated.
+    name: str
+    kind: ReadingKind
+    #: The unit of the value on the stream; ``""`` when it has none.
+    unit: str
+    #: What the value measures, as a client treats it: a word this library
+    #: does not know is ``NUMBER`` or ``TEXT`` by ``kind`` (``BOOLEAN`` for
+    #: ``onoff``).
+    quantity: Quantity
+    #: The ``quantity`` word as sent, also one this library does not know.
+    quantity_word: str
+    raw: JSON = field(default_factory=dict, repr=False, compare=False)
+
+    @staticmethod
+    def parse(value: Any) -> ReadingDescription | None:
+        """One element, read leniently (N11): ``None`` for an element that is
+        not an object or lacks a non-empty string ``key`` or ``name``, or a
+        string ``kind``."""
+        if not isinstance(value, dict):
+            return None
+        doc = cast(JSON, value)
+        key, name, kind_word = doc.get("key"), doc.get("name"), doc.get("kind")
+        if not (isinstance(key, str) and key and isinstance(name, str) and name):
+            return None
+        if not isinstance(kind_word, str):
+            return None
+        kind = ReadingKind(kind_word)
+        unit = doc.get("unit")
+        word = doc.get("quantity")
+        word = word if isinstance(word, str) else ""
+        try:
+            quantity = Quantity(word)
+        except ValueError:
+            quantity = {
+                ReadingKind.NUMBER: Quantity.NUMBER,
+                ReadingKind.ONOFF: Quantity.BOOLEAN,
+            }.get(kind, Quantity.TEXT)
+        return ReadingDescription(
+            key=key,
+            name=name,
+            kind=kind,
+            unit=unit if isinstance(unit, str) else "",
+            quantity=quantity,
+            quantity_word=word,
+            raw=doc,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UnitReading:
+    """A described key one unit can carry (contract 7.7)."""
+
+    key: str
+    #: The controller reads this key from this unit as it is set up now;
+    #: ``False`` while only a poll group that is off reads it.
+    polled: bool
+
+    @staticmethod
+    def parse(value: Any) -> UnitReading | None:
+        """One element, read leniently (N11): ``None`` without a non-empty
+        string ``key``; a ``polled`` that is not a boolean is ``False``."""
+        if not isinstance(value, dict):
+            return None
+        key, polled = value.get("key"), value.get("polled")
+        if not isinstance(key, str) or not key:
+            return None
+        return UnitReading(key, polled is True)
+
+
+@dataclass(frozen=True, slots=True)
+class DescribedReading:
+    """A described key of one unit with its description (contract 7.7)."""
+
+    description: ReadingDescription
+    polled: bool
+
+    @property
+    def key(self) -> str:
+        return self.description.key
+
+
+def _parse_readings[T](
+    value: Any, parse: Callable[[Any], T | None], key: Callable[[T], str]
+) -> list[T]:
+    """A ``readings`` array, read leniently (N11): not an array is none; a
+    malformed element or a second one with the same key is skipped."""
+    if not isinstance(value, list):
+        return []
+    out: dict[str, T] = {}
+    for element in value:
+        parsed = parse(element)
+        if parsed is not None and key(parsed) not in out:
+            out[key(parsed)] = parsed
+    return list(out.values())
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateInfo:
     """``device.update`` (contract 7.2)."""
 
@@ -336,6 +439,8 @@ class Unit:
     model: str | None = None
     #: An outdoor unit's name set by the owner; ``None`` when absent.
     name: str | None = None
+    #: The described keys this unit can carry (7.7); empty when none.
+    readings: tuple[UnitReading, ...] = ()
     raw: JSON = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -375,6 +480,9 @@ class Unit:
             constraints=Constraints.parse(constraints_doc, what),
             model=model if isinstance(model, str) and model else None,
             name=name if isinstance(name, str) else None,
+            readings=tuple(
+                _parse_readings(doc.get("readings"), UnitReading.parse, lambda r: r.key)
+            ),
             raw=doc,
         )
 
@@ -436,10 +544,25 @@ class CommonDocument:
     name: str
     units: Mapping[int, Unit]
     zones: Mapping[str, Zone]
+    #: Described readings by key (7.7); empty when the controller sends none.
+    readings: Mapping[str, ReadingDescription] = field(default_factory=dict)
     raw: JSON = field(default_factory=dict, repr=False, compare=False)
 
     def unit(self, addr: int) -> Unit | None:
         return self.units.get(addr)
+
+    def described(self, addr: int) -> tuple[DescribedReading, ...]:
+        """The described readings of one unit, in the unit's order: each key
+        it lists that the top level describes (a key with no description is
+        skipped, N11). Empty for a unit the document does not hold."""
+        unit = self.units.get(addr)
+        if unit is None:
+            return ()
+        return tuple(
+            DescribedReading(self.readings[r.key], r.polled)
+            for r in unit.readings
+            if r.key in self.readings
+        )
 
     def zone(self, zone_id: str) -> Zone | None:
         return self.zones.get(zone_id)
@@ -462,6 +585,12 @@ class CommonDocument:
             name=_str(doc, "name", what),
             units={u.addr: u for u in units},
             zones={z.id: z for z in zones},
+            readings={
+                d.key: d
+                for d in _parse_readings(
+                    doc.get("readings"), ReadingDescription.parse, lambda d: d.key
+                )
+            },
             raw=doc,
         )
 

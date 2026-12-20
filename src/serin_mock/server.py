@@ -634,7 +634,10 @@ class MockServer:
         action = HOOKS.get(name)
         if action is None:
             return problem(404, None, f"No hook {name}")
-        result = action(self, body)
+        try:
+            result = action(self, body)
+        except KeyError as err:
+            return problem(400, None, f"Hook {name}: {err}")
         return ok(result or {})
 
 
@@ -688,6 +691,23 @@ def hook_obs(mock: MockServer, body: JSON) -> JSON | None:
     return None
 
 
+def hook_reading_polled(mock: MockServer, body: JSON) -> JSON | None:
+    mock.controller.set_polled(int(body["unit"]), body["key"], bool(body.get("polled", True)))
+    return {"crev": mock.controller.crev}
+
+
+def hook_reading_add(mock: MockServer, body: JSON) -> JSON | None:
+    mock.controller.add_described(
+        int(body["unit"]), body["key"], bool(body.get("polled", True)), body.get("description")
+    )
+    return {"crev": mock.controller.crev}
+
+
+def hook_reading_remove(mock: MockServer, body: JSON) -> JSON | None:
+    mock.controller.remove_described(int(body["unit"]), body["key"])
+    return {"crev": mock.controller.crev}
+
+
 def hook_unconfirm(mock: MockServer, body: JSON) -> JSON | None:
     mock.controller.unconfirm_next = True
     return None
@@ -722,6 +742,9 @@ HOOKS: dict[str, Callable[[MockServer, JSON], JSON | None]] = {
     "constraint": hook_constraint,
     "update": hook_update,
     "obs": hook_obs,
+    "reading/polled": hook_reading_polled,
+    "reading/add": hook_reading_add,
+    "reading/remove": hook_reading_remove,
     "unconfirm-next": hook_unconfirm,
     "stream/drop-refused": hook_drop_refused,
     "generation/roll": hook_roll,

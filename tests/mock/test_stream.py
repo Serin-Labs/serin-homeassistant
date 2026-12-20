@@ -313,3 +313,98 @@ async def test_password_hook_ends_token_streams(hub: RunningMock, hub_token: str
     assert await http.login("another-long-phrase") == 200
     await http.close()
     await stream.close()
+
+
+def unit_of(common: dict[str, Any], addr: int) -> dict[str, Any]:
+    unit: dict[str, Any] = next(u for u in common["units"] if u["addr"] == addr)
+    return unit
+
+
+async def test_described_readings_travel_as_obs(hub: RunningMock, hub_token: str) -> None:
+    """7.7: the static read describes keys; their values are ordinary obs
+    messages, and a key with no value yet has none."""
+    common: dict[str, Any] = await common_of(hub, hub_token)
+    described = {d["key"]: d for d in common["readings"]}
+    assert described["pressure_high"]["unit"] == "MPa"
+    north = unit_of(common, 51)
+    assert {"key": "lev1", "polled": False} in north["readings"]
+    assert "readings" not in unit_of(common, 6)  # a unit with none
+    stream = await Stream(hub, hub_token).open()
+    replay = await stream.replay()
+    keys = {m["key"] for m in replay if m["t"] == "obs" and m["unit"] == 51}
+    assert {"pressure_high", "op_stage", "defrost"} <= keys
+    assert "oil_recovery" not in keys  # polled, no value yet
+    assert check_capture(replay, len(replay) - 1, common) == [
+        "stream: no heartbeat boundary within the wait"
+    ]
+    await stream.close()
+
+
+async def test_polled_flip_and_added_key_move_crev(hub: RunningMock, hub_token: str) -> None:
+    """7.7 rule 1: detailed polling and a new key change the document and
+    crev; the boundary carries the news at once."""
+    stream = await Stream(hub, hub_token).open()
+    replay = await stream.replay()
+    crev = replay[-1]["crev"]
+    http = Http(hub, hub_token)
+
+    assert (await http.hook("reading/polled", {"unit": 51, "key": "lev1", "polled": True}))[
+        "crev"
+    ] != crev
+    boundary = await stream.until(is_t("boundary"))
+    assert boundary["crev"] != crev
+    _status, common, _ = await http.call("GET", "/api/v1/common")
+    assert {"key": "lev1", "polled": True} in unit_of(common, 51)["readings"]
+
+    description = {
+        "name": "Gas pipe temperature",
+        "kind": "number",
+        "unit": "°C",
+        "quantity": "temperature",
+    }
+    await http.hook(
+        "reading/add",
+        {"unit": 6, "key": "gas_pipe_temp", "polled": False, "description": description},
+    )
+    await http.hook("reading/add", {"unit": 4, "key": "gas_pipe_temp"})  # described already
+    _status, common, _ = await http.call("GET", "/api/v1/common")
+    assert unit_of(common, 6)["readings"] == [{"key": "gas_pipe_temp", "polled": False}]
+    assert {"key": "gas_pipe_temp", "polled": True} in unit_of(common, 4)["readings"]
+    assert [d["key"] for d in common["readings"]].count("gas_pipe_temp") == 1
+    assert check_common(common) == []
+
+    # A key leaves a unit; its description goes with the last unit that had it.
+    await http.hook("reading/remove", {"unit": 6, "key": "gas_pipe_temp"})
+    _status, common, _ = await http.call("GET", "/api/v1/common")
+    assert "gas_pipe_temp" in [d["key"] for d in common["readings"]]
+    await http.hook("reading/remove", {"unit": 4, "key": "gas_pipe_temp"})
+    _status, common, _ = await http.call("GET", "/api/v1/common")
+    assert "gas_pipe_temp" not in [d["key"] for d in common["readings"]]
+    assert unit_of(common, 6)["readings"] == []
+    await http.close()
+    await stream.close()
+
+
+async def test_reading_hooks_on_a_controller_without_descriptions(single: RunningMock) -> None:
+    """The one-unit fixture sends no `readings`; a hook can still add one."""
+    http = Http(single)
+    common = await common_of(single, None)
+    assert "readings" not in common
+    status, _body, _ = await http.call(
+        "POST", "/_mock/reading/polled", {"unit": 1, "key": "nothing"}, bearer=False
+    )
+    assert status == 400
+    status, _body, _ = await http.call(
+        "POST", "/_mock/reading/add", {"unit": 1, "key": "nothing"}, bearer=False
+    )
+    assert status == 400  # no description to add
+    description = {
+        "name": "Pipe temperature",
+        "kind": "number",
+        "unit": "°C",
+        "quantity": "temperature",
+    }
+    await http.hook("reading/add", {"unit": 1, "key": "pipe_temp", "description": description})
+    common = await common_of(single, None)
+    assert common["readings"] == [{"key": "pipe_temp", **description}]
+    await http.close()
