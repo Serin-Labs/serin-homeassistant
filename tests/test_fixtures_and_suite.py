@@ -85,6 +85,11 @@ def test_hub_fixture_describes_readings() -> None:
     polled = {r["polled"] for u in units.values() for r in u.get("readings", [])}
     assert polled == {True, False}
     assert "readings" not in units[6]
+    # Named keys may be listed (rule 2): the command kinds' keys on indoor units.
+    command_keys = {"power", "mode", "target_temp", "fan", "vane", "hvane"}
+    assert command_keys <= set(described)
+    assert command_keys <= {r["key"] for r in units[1]["readings"]}
+    assert any(d["name"].isupper() for d in described.values())  # names are not always tidy
     for unit in units.values():
         assert {r["key"] for r in unit.get("readings", [])} <= set(described)
 
@@ -334,7 +339,8 @@ def test_suite_accepts_a_skipped_refusal(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_checks_find_described_reading_breaks() -> None:
     """7.7: a key on a unit described at the top, each key once, a known
-    kind, no setting; described values of kind number and onoff."""
+    kind; described values of kind number and onoff. A named key, the
+    command kinds' keys too, is no finding (rule 2)."""
     common, replay, _ = wire("hub")
     broken = copy.deepcopy(common)
     readings = broken["readings"]
@@ -343,20 +349,23 @@ def test_checks_find_described_reading_breaks() -> None:
     assert isinstance(units, list)
     readings.append(dict(readings[0]))  # intake_temp twice
     readings.append({"key": "fan", "name": "Fan", "kind": "enum", "unit": "", "quantity": "text"})
-    readings[2]["kind"] = "gauge"
+    readings.append({"key": "target_temp_heat", "name": "Heat setpoint", "kind": "number",
+                     "unit": "°C", "quantity": "temperature"})  # fmt: skip
+    next(d for d in readings if d["key"] == "pipe_temp")["kind"] = "gauge"
     readings.append({"key": "x", "name": "", "kind": "text", "unit": "", "quantity": "text"})
     north = next(u for u in units if u["addr"] == 51)
     north["readings"].append({"key": "undescribed", "polled": True})
     north["readings"].append({"key": "lev1", "polled": True})
     north["readings"].append({"key": "fan", "polled": "yes"})
+    north["readings"].append({"key": "target_temp_heat", "polled": True})
     findings = check_common(broken)
     assert "common/readings/intake_temp: described twice (7.7: each key once)" in findings
-    assert any(f.startswith("common/readings/fan: a setting is described") for f in findings)
+    assert "common/readings/fan: described twice (7.7: each key once)" in findings
     assert any(f.startswith("common/readings/pipe_temp: kind 'gauge'") for f in findings)
-    assert "common/readings/24/name: '' should be non-empty" in findings
+    assert "common/readings/31/name: '' should be non-empty" in findings
     assert any("lists 'undescribed', which the top-level readings do not" in f for f in findings)
     assert "common/units/51/readings: lists 'lev1' twice (7.7: each key once)" in findings
-    assert "common/units/51/readings: lists the setting 'fan' (7.7 rule 2)" in findings
+    assert not [f for f in findings if "setting" in f or "target_temp_heat" in f]
     assert any(f.endswith("polled: 'yes' is not of type 'boolean'") for f in findings)
 
     values = copy.deepcopy(replay)

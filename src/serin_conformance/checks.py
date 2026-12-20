@@ -53,11 +53,10 @@ REPLAY_ORDER = ["device", "zone", "unit", "obs", "seen", "cond", "boundary"]
 LIVE_UNIT_MEMBERS = ("reach", "climate_action", "operating_status", "status", "fault")
 LIVE_ZONE_MEMBERS = ("shown", "members_differ")
 MODE_MEMBERS = ("range", "reported_range")
-# Described readings (7.7): the kinds, and the settings a controller never lists.
+# Described readings (7.7): the kinds. Any key may be listed, named keys too
+# (rule 2); which values are a unit's settings is the firmware's judgement and
+# is not checked.
 READING_KINDS = ("number", "onoff", "enum", "text")
-SETTING_KEYS = (
-    "power", "mode", "target_temp", "target_temp_heat", "target_temp_cool", "fan", "vane", "hvane",
-)  # fmt: skip
 
 
 @cache
@@ -174,7 +173,7 @@ def range_findings(rng: JSON, step: Any, where: str, name: str) -> list[str]:
 
 def check_readings(doc: JSON) -> list[str]:
     """Described readings (7.7): every key on a unit is described at the top,
-    each key once in each list, a known `kind`, and no setting listed."""
+    each key once in each list, and a known `kind`."""
     out: list[str] = []
     top = doc.get("readings")
     described: set[str] = set()
@@ -190,8 +189,6 @@ def check_readings(doc: JSON) -> list[str]:
             kind = element.get("kind")
             if isinstance(kind, str) and kind not in READING_KINDS:
                 out.append(f"{where}: kind {kind!r} is not one of {', '.join(READING_KINDS)}")
-            if key in SETTING_KEYS:
-                out.append(f"{where}: a setting is described (7.7 rule 2: no setting is listed)")
     for unit in doc.get("units") or []:
         if not isinstance(unit, dict) or not isinstance(unit.get("readings"), list):
             continue
@@ -209,8 +206,6 @@ def check_readings(doc: JSON) -> list[str]:
                     f"{where}: lists {key!r}, which the top-level readings do not describe "
                     "(7.7 rule 5)"
                 )
-            elif key in SETTING_KEYS:
-                out.append(f"{where}: lists the setting {key!r} (7.7 rule 2)")
     return out
 
 

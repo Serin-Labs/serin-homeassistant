@@ -113,6 +113,30 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
+          "key": "hvane",
+          "polled": true
+        },
+        {
           "key": "intake_temp",
           "polled": true
         },
@@ -226,6 +250,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -334,6 +378,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -444,6 +508,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -552,6 +636,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -736,6 +840,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -844,6 +968,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -954,6 +1098,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -1062,6 +1226,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -1172,6 +1356,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -1280,6 +1484,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -1390,6 +1614,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -1498,6 +1742,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -1608,6 +1872,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -1716,6 +2000,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -1826,6 +2130,26 @@
       ],
       "readings": [
         {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
+        {
           "key": "pipe_temp",
           "polled": true
         },
@@ -1934,6 +2258,26 @@
         }
       ],
       "readings": [
+        {
+          "key": "power",
+          "polled": true
+        },
+        {
+          "key": "mode",
+          "polled": true
+        },
+        {
+          "key": "target_temp",
+          "polled": true
+        },
+        {
+          "key": "fan",
+          "polled": true
+        },
+        {
+          "key": "vane",
+          "polled": true
+        },
         {
           "key": "pipe_temp",
           "polled": true
@@ -3194,6 +3538,48 @@
       "quantity": "room_temperature"
     },
     {
+      "key": "power",
+      "name": "Power",
+      "kind": "onoff",
+      "unit": "",
+      "quantity": "boolean"
+    },
+    {
+      "key": "mode",
+      "name": "Operation mode",
+      "kind": "enum",
+      "unit": "",
+      "quantity": "text"
+    },
+    {
+      "key": "target_temp",
+      "name": "Set temperature",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "temperature"
+    },
+    {
+      "key": "fan",
+      "name": "Fan speed",
+      "kind": "enum",
+      "unit": "",
+      "quantity": "text"
+    },
+    {
+      "key": "vane",
+      "name": "Vane",
+      "kind": "enum",
+      "unit": "",
+      "quantity": "text"
+    },
+    {
+      "key": "hvane",
+      "name": "Horizontal vane",
+      "kind": "enum",
+      "unit": "",
+      "quantity": "text"
+    },
+    {
       "key": "compressor_hz",
       "name": "Compressor frequency",
       "kind": "number",
@@ -3265,7 +3651,7 @@
     },
     {
       "key": "supply_voltage",
-      "name": "Supply voltage",
+      "name": "BUS BAR VOLTAGE",
       "kind": "number",
       "unit": "V",
       "quantity": "voltage"
