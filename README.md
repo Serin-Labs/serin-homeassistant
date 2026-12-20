@@ -3,10 +3,13 @@
 A native Home Assistant integration for Serin heat pump controllers, and the
 contract it talks to them through.
 
-Status: no integration yet. This repository holds the contract every Serin
-firmware serves to integrations (the **Common API**), example documents, a
-mock controller, a conformance suite, and the client library `aioserin`.
-The integration follows.
+Status: the integration (`custom_components/serin/`) is complete and tested
+against the mock controller; it has not yet run against a real controller
+or been released. It needs `aioserin` on PyPI before it can be installed
+from the Marketplace (`docs/integration.md` describes it for users). This
+repository also holds the contract every Serin firmware serves to
+integrations (the **Common API**), example documents, a mock controller, a
+conformance suite, and the client library `aioserin`.
 
 ## Layout
 
@@ -16,15 +19,14 @@ The integration follows.
 | `fixtures/` | Example controllers, invented: a hub with many zones, and a one-unit controller |
 | `src/serin_mock/` | A mock controller that serves the Common API from the fixtures over HTTP and WebSocket |
 | `src/serin_conformance/` | A pytest suite that checks a host (the mock or a real controller) against the contract |
-| `tests/` | Tests of the repository and of the mock |
+| `tests/` | Tests of the repository and of the mock; `tests/components/serin/` tests the integration |
 | `packages/aioserin/` | `aioserin`, the async client library of the Common API: its own package, published to PyPI later. See `packages/aioserin/README.md` |
-| `custom_components/serin/` | The Home Assistant integration. Absent until it exists (below) |
+| `custom_components/serin/` | The Home Assistant integration (domain `serin`). Users' documentation: `docs/integration.md` |
+| `docs/` | The integration's documentation for users |
 
-There is no `custom_components/serin/` folder yet. The Marketplace installs
-the first folder it finds under `custom_components/`, and its validation
-fails on a folder with no `manifest.json`. The folder arrives with the first
-integration code, so every commit is either without an integration or with
-a complete one.
+The Marketplace installs the only folder under `custom_components/`.
+`custom_components/serin/quality_scale.yaml` records the integration
+against each rule of Home Assistant's quality scale.
 
 ## Checks
 
@@ -44,8 +46,24 @@ pytest
 (cd packages/aioserin && mypy && pytest --cov=aioserin --cov-fail-under=95)
 ```
 
+The integration's checks need Home Assistant's test plugin, in an
+environment of their own (it pins its own versions):
+
+```sh
+python3.14 -m venv .venv-ha
+. .venv-ha/bin/activate
+pip install -r requirements-ha.txt
+pip install --no-deps -e . -e packages/aioserin
+
+mypy custom_components/serin $(git ls-files 'tests/components/*.py')
+pytest -c tests/components/pytest.ini --rootdir . tests/components \
+  --cov=custom_components.serin --cov-report=term-missing --cov-fail-under=95
+```
+
 These are the steps of `.github/workflows/ci.yml`, which runs them on every
-pull request and every push to `main`. `pytest` includes a run
+pull request and every push to `main`; it also runs the integration's tests
+on the oldest Home Assistant release `hacs.json` names, and Home Assistant's
+own validation (hassfest) and the Marketplace's. `pytest` includes a run
 of the conformance suite against four mocks (the two fixtures, each in mode
 `token` and mode `none`), with the command check on.
 

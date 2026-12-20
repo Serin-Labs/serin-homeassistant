@@ -1,0 +1,190 @@
+"""Tests of the sensor, binary sensor, button and update entities."""
+
+from unittest.mock import patch
+
+import pytest
+from aioserin import SerinCommandUnconfirmedError
+from custom_components.serin.const import DOMAIN
+from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
+from homeassistant.components.button import SERVICE_PRESS
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    Platform,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
+from syrupy.assertion import SnapshotAssertion
+
+from serin_mock import RunningMock
+
+from .conftest import HUB_ID, mock_hook, setup_entry, wait_for
+
+
+def state_of(hass: HomeAssistant, entity_id: str) -> str | None:
+    state = hass.states.get(entity_id)
+    return state.state if state is not None else None
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+@pytest.mark.parametrize("platform", [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.UPDATE])
+async def test_snapshot(
+    hass: HomeAssistant,
+    single_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    snapshot: SnapshotAssertion,
+    platform: Platform,
+) -> None:
+    """The single controller's entities of each platform. It has no filter
+    sign, so no button (the hub's are tested below)."""
+    await setup_entry(hass, single_entry, [platform])
+    await snapshot_platform(hass, entity_registry, snapshot, single_entry.entry_id)
+
+
+async def test_new_reading_adds_sensor(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A reading a unit starts to send gets its entity then."""
+    await setup_entry(hass, hub_entry, [Platform.SENSOR, Platform.BINARY_SENSOR])
+    assert state_of(hass, "sensor.kitchen_power") is None
+    await mock_hook(hub, "obs", {"unit": 4, "key": "power_w", "value": "812"})
+    await wait_for(lambda: state_of(hass, "sensor.kitchen_power") == "812.0")
+    # A key the Common API does not name makes no entity.
+    await mock_hook(hub, "obs", {"unit": 4, "key": "liquid_pipe_temp", "value": "30"})
+    await hass.async_block_till_done()
+    assert not [s for s in hass.states.async_entity_ids() if "liquid" in s]
+
+
+async def test_sensor_follows_unit(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A unit that is not reachable makes its sensors unavailable; an invalid
+    reading is unknown."""
+    await setup_entry(hass, hub_entry, [Platform.SENSOR])
+    entity_id = "sensor.kitchen_room_temperature"
+    assert state_of(hass, entity_id) == "24.5"
+    await mock_hook(hub, "reach", {"unit": 4})
+    await wait_for(lambda: state_of(hass, entity_id) == STATE_UNAVAILABLE)
+    await mock_hook(hub, "reach", {"unit": 4, "reach": "reachable"})
+    await wait_for(lambda: state_of(hass, entity_id) == "24.5")
+    await mock_hook(hub, "obs", {"unit": 4, "key": "intake_temp", "value": "warm"})
+    await wait_for(lambda: state_of(hass, entity_id) == STATE_UNKNOWN)
+
+
+async def test_issue_entities(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """The three issues: on the controller and on each unit, following only
+    the controller's availability."""
+    await setup_entry(hass, hub_entry, [Platform.BINARY_SENSOR])
+    # Unit 5 is unreachable, yet its issue entity is available and on.
+    assert state_of(hass, "binary_sensor.office_communication") == STATE_ON
+    assert state_of(hass, "binary_sensor.office_fault") == STATE_UNAVAILABLE
+    fault = hass.states.get("binary_sensor.guest_room_recorded_fault")
+    assert fault is not None
+    assert fault.state == STATE_ON
+    assert fault.attributes["fault_code"] == "1500"
+    assert state_of(hass, "binary_sensor.example_house_unit_bus") == STATE_OFF
+
+    await mock_hook(hub, "fault", {"unit": 4, "code": "6607"})
+    await wait_for(lambda: state_of(hass, "binary_sensor.kitchen_fault") == STATE_ON)
+    kitchen = hass.states.get("binary_sensor.kitchen_recorded_fault")
+    assert kitchen is not None
+    assert kitchen.state == STATE_ON
+    assert kitchen.attributes["fault_code"] == "6607"
+    reading = hass.states.get("binary_sensor.kitchen_fault")
+    assert reading is not None
+    assert reading.attributes["fault_code"] == "6607"
+
+    await mock_hook(hub, "bus", {"bus": "down"})
+    await wait_for(lambda: state_of(hass, "binary_sensor.example_house_unit_bus") == STATE_ON)
+    assert state_of(hass, "binary_sensor.kitchen_communication") == STATE_ON
+
+
+async def test_filter_reset(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    await setup_entry(hass, hub_entry, [Platform.BUTTON, Platform.BINARY_SENSOR])
+    button = "button.kitchen_reset_filter_sign"
+    await mock_hook(hub, "obs", {"unit": 4, "key": "filter_sign", "value": "ON"})
+    await wait_for(lambda: state_of(hass, "binary_sensor.kitchen_filter") == STATE_ON)
+    await hass.services.async_call(
+        BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: button}, blocking=True
+    )
+    await wait_for(lambda: state_of(hass, "binary_sensor.kitchen_filter") == STATE_OFF)
+
+    # Unavailable while the filter sign is not current, or the reset is withdrawn.
+    await mock_hook(hub, "obs", {"unit": 4, "key": "filter_sign", "value": "garbage"})
+    with patch("aioserin.ObsMessage.is_current", False):
+        hub_entry.runtime_data.async_update_listeners()
+        await hass.async_block_till_done()
+        assert state_of(hass, button) == STATE_UNAVAILABLE
+    with patch("aioserin.Constraints.offered", return_value=None):
+        hub_entry.runtime_data.async_update_listeners()
+        await hass.async_block_till_done()
+        assert state_of(hass, button) == STATE_UNAVAILABLE
+
+
+async def test_filter_reset_error(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
+    await setup_entry(hass, hub_entry, [Platform.BUTTON])
+    with (
+        patch(
+            "aioserin.SerinController.filter_reset",
+            side_effect=SerinCommandUnconfirmedError("u"),
+        ),
+        pytest.raises(HomeAssistantError) as caught,
+    ):
+        await hass.services.async_call(
+            BUTTON_DOMAIN,
+            SERVICE_PRESS,
+            {ATTR_ENTITY_ID: "button.kitchen_reset_filter_sign"},
+            blocking=True,
+        )
+    assert caught.value.translation_key == "command_unconfirmed"
+
+
+async def test_update_entity(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """The update entity reports and never installs (D5)."""
+    await setup_entry(hass, hub_entry, [Platform.UPDATE])
+    entity_id = "update.example_house_firmware"
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == STATE_ON
+    assert state.attributes["installed_version"] == "1.4.0"
+    assert state.attributes["latest_version"] == "1.5.0"
+    assert state.attributes["supported_features"] == 0
+
+    await mock_hook(hub, "update", {"available_version": None})
+    await wait_for(lambda: state_of(hass, entity_id) == STATE_OFF)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["latest_version"] == "1.4.0"
+
+    hub.controller.set_update("unknown", None)
+    await wait_for(lambda: state_of(hass, entity_id) == STATE_UNKNOWN)
+
+    # Before the stream's device message, the static read's versions count.
+    hub_entry.runtime_data.data.state.device = None
+    hub_entry.runtime_data.async_update_listeners()
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["installed_version"] == "1.4.0"
+
+
+async def test_entity_unique_ids(
+    hass: HomeAssistant, hub_entry: MockConfigEntry, entity_registry: er.EntityRegistry
+) -> None:
+    """Unit entities key on the unit's equipment identity, not its address."""
+    await setup_entry(hass, hub_entry, [Platform.SENSOR])
+    entry = entity_registry.async_get("sensor.guest_room_room_temperature")
+    assert entry is not None
+    assert entry.unique_id == f"{HUB_ID}_u107_intake_temp"
+    assert entry.platform == DOMAIN

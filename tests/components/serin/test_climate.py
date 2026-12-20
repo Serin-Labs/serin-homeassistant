@@ -1,0 +1,254 @@
+"""Tests of the zone climate entities, against the mock controller."""
+
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from aioserin import (
+    SerinAuthenticationError,
+    SerinCommandBusyError,
+    SerinCommandNotSentError,
+    SerinCommandTimeoutError,
+    SerinCommandUnconfirmedError,
+    SerinConnectionError,
+    SerinControllerRestartingError,
+    SerinError,
+    SerinNotReadyError,
+    SerinStaleRequestIdError,
+    SerinValidationError,
+)
+from custom_components.serin.climate import _on_grid
+from custom_components.serin.const import DOMAIN
+from homeassistant.components.climate import (
+    ATTR_FAN_MODE,
+    ATTR_HVAC_MODE,
+    ATTR_SWING_HORIZONTAL_MODE,
+    ATTR_SWING_MODE,
+    ATTR_TARGET_TEMP_HIGH,
+    ATTR_TARGET_TEMP_LOW,
+    SERVICE_SET_FAN_MODE,
+    SERVICE_SET_HVAC_MODE,
+    SERVICE_SET_SWING_HORIZONTAL_MODE,
+    SERVICE_SET_SWING_MODE,
+    SERVICE_SET_TEMPERATURE,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    ClimateEntityFeature,
+    HVACMode,
+)
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, ATTR_TEMPERATURE, Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
+from syrupy.assertion import SnapshotAssertion
+
+from serin_mock import RunningMock
+
+from .conftest import setup_entry, wait_for
+
+KITCHEN = "climate.kitchen"
+DEN = "climate.den_heat_pump"
+
+
+def reading(mock: RunningMock, addr: int, key: str) -> str:
+    return mock.controller.units[addr].obs[key].value
+
+
+async def call(hass: HomeAssistant, service: str, entity_id: str, **data: Any) -> None:
+    await hass.services.async_call(
+        CLIMATE_DOMAIN, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True
+    )
+
+
+async def test_snapshot(
+    hass: HomeAssistant,
+    single_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    snapshot: SnapshotAssertion,
+) -> None:
+    await setup_entry(hass, single_entry, [Platform.CLIMATE])
+    await snapshot_platform(hass, entity_registry, snapshot, single_entry.entry_id)
+
+
+async def test_hub_zones(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
+    """Modes, ranges and options follow each zone's constraints."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    server_room = hass.states.get("climate.server_room")
+    assert server_room is not None
+    # A cooling-only zone has no heat or auto, and a whole-degree step.
+    assert server_room.attributes["hvac_modes"] == [
+        HVACMode.OFF,
+        HVACMode.COOL,
+        HVACMode.DRY,
+        HVACMode.FAN_ONLY,
+    ]
+    assert server_room.attributes["target_temp_step"] == 1.0
+    guest = hass.states.get("climate.guest_room")
+    assert guest is not None
+    assert guest.attributes["fan_modes"] == ["low", "mid_high", "high"]
+    # A zone with no reachable member is unavailable.
+    office = hass.states.get("climate.office")
+    assert office is not None
+    assert office.state == "unavailable"
+    # A fan-only zone offers no setpoint (R6).
+    bedroom_3 = hass.states.get("climate.bedroom_3")
+    assert bedroom_3 is not None
+    assert bedroom_3.state == HVACMode.FAN_ONLY
+    assert (
+        not bedroom_3.attributes[ATTR_SUPPORTED_FEATURES] & ClimateEntityFeature.TARGET_TEMPERATURE
+    )
+
+
+async def test_commands(hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry) -> None:
+    """Each command reaches the zone's unit, and the stream brings the result."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+
+    await call(hass, SERVICE_SET_TEMPERATURE, KITCHEN, **{ATTR_TEMPERATURE: 22.5})
+    assert reading(hub, 4, "target_temp") == "22.5"
+
+    await call(hass, SERVICE_SET_HVAC_MODE, KITCHEN, **{ATTR_HVAC_MODE: HVACMode.HEAT})
+    assert reading(hub, 4, "mode") == "heat"
+
+    # A mode and a setpoint at once: the setpoint follows in the new mode.
+    await call(
+        hass,
+        SERVICE_SET_TEMPERATURE,
+        KITCHEN,
+        **{ATTR_TEMPERATURE: 21, ATTR_HVAC_MODE: HVACMode.COOL},
+    )
+    assert reading(hub, 4, "mode") == "cool"
+    assert reading(hub, 4, "target_temp") in ("21", "21.0")
+
+    await call(hass, SERVICE_SET_FAN_MODE, KITCHEN, **{ATTR_FAN_MODE: "high"})
+    assert reading(hub, 4, "fan") == "high"
+    await call(hass, SERVICE_SET_SWING_MODE, KITCHEN, **{ATTR_SWING_MODE: "pos1"})
+    assert reading(hub, 4, "vane") == "pos1"
+
+    await call(hass, SERVICE_TURN_OFF, KITCHEN)
+    assert reading(hub, 4, "power").lower() == "off"
+    await wait_for(lambda: hass.states.get(KITCHEN).state == HVACMode.OFF)  # type: ignore[union-attr]
+    await call(hass, SERVICE_TURN_ON, KITCHEN)
+    assert reading(hub, 4, "power").lower() == "on"
+    await call(
+        hass, SERVICE_SET_TEMPERATURE, KITCHEN, **{ATTR_TEMPERATURE: 20, ATTR_HVAC_MODE: "off"}
+    )
+    assert reading(hub, 4, "power").lower() == "off"
+    await call(hass, SERVICE_SET_HVAC_MODE, KITCHEN, **{ATTR_HVAC_MODE: HVACMode.OFF})
+    assert reading(hub, 4, "power").lower() == "off"
+
+
+async def test_band_and_hvane(
+    hass: HomeAssistant, single: RunningMock, single_entry: MockConfigEntry
+) -> None:
+    """In auto with two setpoints the target is the band (7.5.2)."""
+    await setup_entry(hass, single_entry, [Platform.CLIMATE])
+    await call(
+        hass,
+        SERVICE_SET_TEMPERATURE,
+        DEN,
+        **{ATTR_TARGET_TEMP_LOW: 19, ATTR_TARGET_TEMP_HIGH: 25.5},
+    )
+    assert reading(single, 1, "target_temp_heat") in ("19", "19.0")
+    assert reading(single, 1, "target_temp_cool") == "25.5"
+    await call(hass, SERVICE_SET_SWING_HORIZONTAL_MODE, DEN, **{ATTR_SWING_HORIZONTAL_MODE: "left"})
+    assert reading(single, 1, "hvane") == "left"
+    await wait_for(
+        lambda: hass.states.get(DEN).attributes[ATTR_SWING_HORIZONTAL_MODE] == "left"  # type: ignore[union-attr]
+    )
+
+
+async def test_fahrenheit_on_grid(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A Fahrenheit setpoint lands on the controller's Celsius grid."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    await call(hass, SERVICE_SET_TEMPERATURE, KITCHEN, **{ATTR_TEMPERATURE: 72})
+    # 72 °F is 22.22 °C; the grid of 0.5 makes it 22.0.
+    assert reading(hub, 4, "target_temp") in ("22", "22.0")
+
+
+@pytest.mark.parametrize(
+    ("value", "step", "expected"),
+    [(22.22, 0.5, "22"), (22.26, 0.5, "22.5"), (22.75, 0.5, "23"), (22.4, 1.0, "22")],
+)
+def test_on_grid(value: float, step: float, expected: str) -> None:
+    assert _on_grid(value, step) == expected
+
+
+async def test_unknown_words(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A word outside the constraint's list reads as unknown."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    hub.controller.set_reading(4, "fan", "turbo")
+    hub.controller.set_reading(4, "mode", "vent")
+    await wait_for(lambda: hass.states.get(KITCHEN).attributes[ATTR_FAN_MODE] is None)  # type: ignore[union-attr]
+    state = hass.states.get(KITCHEN)
+    assert state is not None
+    assert state.state == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("error", "raised", "key"),
+    [
+        (SerinValidationError("no"), ServiceValidationError, "invalid_value"),
+        (
+            SerinCommandNotSentError("ns", reason="outside_limit", category="invalid"),
+            ServiceValidationError,
+            "not_sent_outside_limit",
+        ),
+        (
+            SerinCommandNotSentError("ns", reason="listen_only", category="controller"),
+            HomeAssistantError,
+            "not_sent_listen_only",
+        ),
+        (
+            SerinCommandNotSentError("ns", reason="queue_full", category="retry"),
+            HomeAssistantError,
+            "not_sent_retry",
+        ),
+        (SerinCommandUnconfirmedError("u"), HomeAssistantError, "command_unconfirmed"),
+        (SerinCommandBusyError("b"), HomeAssistantError, "command_busy"),
+        (SerinStaleRequestIdError("s"), HomeAssistantError, "command_busy"),
+        (SerinCommandTimeoutError("t"), HomeAssistantError, "command_timeout"),
+        (SerinControllerRestartingError("r"), HomeAssistantError, "controller_restarting"),
+        (SerinNotReadyError("n"), HomeAssistantError, "not_ready"),
+        (SerinConnectionError("c"), HomeAssistantError, "cannot_connect"),
+        (SerinError("e"), HomeAssistantError, "command_failed"),
+    ],
+)
+async def test_command_errors(
+    hass: HomeAssistant,
+    hub_entry: MockConfigEntry,
+    error: Exception,
+    raised: type[HomeAssistantError],
+    key: str,
+) -> None:
+    """Each library error becomes a translated Home Assistant error (10.6)."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    with (
+        patch("aioserin.SerinController.set_fan", side_effect=error),
+        pytest.raises(raised) as caught,
+    ):
+        await call(hass, SERVICE_SET_FAN_MODE, KITCHEN, **{ATTR_FAN_MODE: "high"})
+    assert caught.value.translation_domain == DOMAIN
+    assert caught.value.translation_key == key
+
+
+async def test_command_auth_error_starts_reauth(
+    hass: HomeAssistant, hub_entry: MockConfigEntry
+) -> None:
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    with (
+        patch("aioserin.SerinController.set_fan", side_effect=SerinAuthenticationError("401")),
+        pytest.raises(HomeAssistantError) as caught,
+    ):
+        await call(hass, SERVICE_SET_FAN_MODE, KITCHEN, **{ATTR_FAN_MODE: "high"})
+    assert caught.value.translation_key == "auth_failed"
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [flow["context"]["source"] for flow in flows] == ["reauth"]

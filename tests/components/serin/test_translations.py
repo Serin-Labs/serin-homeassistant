@@ -1,0 +1,55 @@
+"""Every translation key the integration names has an English text."""
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.translation import async_get_translations
+
+FOLDER = Path(__file__).parents[3] / "custom_components" / "serin"
+TEXTS = json.loads((FOLDER / "translations" / "en.json").read_text(encoding="utf-8"))
+
+
+def literal_keys(argument: str) -> set[str]:
+    """String constants passed as ``argument=`` anywhere in the integration."""
+    found: set[str] = set()
+    for path in FOLDER.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == argument
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            ):
+                found.add(node.value.value)
+    return found
+
+
+def entity_and_device_keys() -> set[str]:
+    keys = set(TEXTS["device"])
+    for platform in TEXTS["entity"].values():
+        keys.update(platform)
+    return keys
+
+
+def test_every_key_has_a_text() -> None:
+    known = set(TEXTS["exceptions"]) | set(TEXTS["issues"]) | entity_and_device_keys()
+    missing = literal_keys("translation_key") - known
+    assert not missing
+    reasons = literal_keys("reason") - set(TEXTS["config"]["abort"])
+    assert not reasons
+
+
+@pytest.mark.parametrize(
+    "reason", ["bad_arg", "outside_limit", "unsupported", "listen_only", "fault", "retry"]
+)
+def test_not_sent_reasons_have_texts(reason: str) -> None:
+    """The not_sent reasons of contract 10.6 that name their own text."""
+    assert f"not_sent_{reason}" in TEXTS["exceptions"]
+
+
+async def test_home_assistant_loads_the_texts(hass: HomeAssistant) -> None:
+    texts = await async_get_translations(hass, "en", "exceptions", ["serin"])
+    assert texts["component.serin.exceptions.command_unconfirmed.message"]

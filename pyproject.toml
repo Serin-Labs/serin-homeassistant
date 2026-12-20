@@ -40,7 +40,9 @@ packages = ["src/serin_mock", "src/serin_conformance"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-ra --strict-markers"
+# tests/components/ runs with Home Assistant's test plugin, in its own
+# environment and with its own options (tests/components/pytest.ini).
+addopts = "-ra --strict-markers --ignore=tests/components"
 
 [tool.ruff]
 line-length = 100
@@ -56,9 +58,20 @@ ignore = ["ASYNC109"]
 python_version = "3.14"
 strict = true
 files = ["src", "tests"]
+# The Home Assistant integration and its tests need Home Assistant installed;
+# CI checks them in their own job (README.md, "Checks").
+exclude = ["^tests/components/"]
 mypy_path = "src"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["jsonschema", "jsonschema.*", "zeroconf", "zeroconf.*"]
+module = [
+    "jsonschema",
+    "jsonschema.*",
+    "zeroconf",
+    "zeroconf.*",
+    # Home Assistant's test plugin ships no type information.
+    "pytest_homeassistant",
+    "pytest_homeassistant.*",
+]
 ignore_missing_imports = true

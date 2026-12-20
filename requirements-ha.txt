@@ -1,0 +1,8 @@
+# The integration's test environment. pytest-homeassistant pins Home
+# Assistant and its own test dependencies to one Home Assistant release; CI
+# also runs the tests on the oldest release hacs.json names
+# (.github/workflows/ci.yml). Raise them on purpose, in their own commit.
+pytest-homeassistant==2026.12.3
+coverage==7.18.0
+mypy==2.5.0
+pytest-cov==7.1.0

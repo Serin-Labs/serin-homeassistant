@@ -1,0 +1,377 @@
+# serializer version: 1
+# name: test_diagnostics
+  dict({
+    'common': dict({
+      'common': dict({
+        'version': 1,
+      }),
+      'device': dict({
+        'device_id': '**REDACTED**',
+        'fw_version': '2.1.0',
+        'model': 'Serin CN105',
+        'update': dict({
+          'available_version': None,
+          'state': 'unknown',
+        }),
+      }),
+      'name': '**REDACTED**',
+      'units': list([
+        dict({
+          'addr': 1,
+          'cls': 'I',
+          'constraints': list([
+            dict({
+              'available': True,
+              'basis': 'verified-family-control-evidence',
+              'enum': list([
+                'on',
+                'off',
+              ]),
+              'kind': 'power',
+            }),
+            dict({
+              'available': True,
+              'basis': 'owner-configured',
+              'enum': list([
+                'cool',
+                'heat',
+                'dry',
+                'fan',
+                'auto',
+              ]),
+              'kind': 'mode',
+            }),
+            dict({
+              'available': True,
+              'basis': 'unit-reported-range',
+              'enum': None,
+              'kind': 'setpoint',
+              'ranges': dict({
+                'auto': dict({
+                  'max': 31.0,
+                  'min': 16.0,
+                }),
+                'cool': dict({
+                  'max': 31.0,
+                  'min': 16.0,
+                }),
+                'dry': dict({
+                  'max': 31.0,
+                  'min': 16.0,
+                }),
+                'heat': dict({
+                  'max': 31.0,
+                  'min': 10.0,
+                }),
+              }),
+              'step': 0.5,
+              'unit': 'C',
+            }),
+            dict({
+              'available': True,
+              'basis': 'unit-reported-range',
+              'cool': dict({
+                'max': 31.0,
+                'min': 18.0,
+              }),
+              'enum': None,
+              'heat': dict({
+                'max': 28.0,
+                'min': 10.0,
+              }),
+              'kind': 'setpoint_band',
+              'step': 0.5,
+              'unit': 'C',
+            }),
+            dict({
+              'available': True,
+              'basis': 'verified-family-control-evidence',
+              'enum': list([
+                'quiet',
+                'low',
+                'mid_low',
+                'mid_high',
+                'high',
+                'auto',
+              ]),
+              'kind': 'fan',
+            }),
+            dict({
+              'available': True,
+              'basis': 'owner-configured',
+              'enum': list([
+                'auto',
+                'pos1',
+                'pos2',
+                'pos3',
+                'pos4',
+                'pos5',
+                'swing',
+              ]),
+              'kind': 'vane',
+            }),
+            dict({
+              'available': True,
+              'basis': 'owner-configured',
+              'enum': list([
+                'far_left',
+                'left',
+                'center',
+                'right',
+                'far_right',
+                'split',
+                'swing',
+              ]),
+              'kind': 'hvane',
+            }),
+          ]),
+          'equipment_id': 1,
+          'model': 'WU-25',
+          'zone_id': 'z1',
+        }),
+      ]),
+      'zones': list([
+        dict({
+          'constraints': list([
+            dict({
+              'available': True,
+              'basis': 'verified-family-control-evidence',
+              'enum': list([
+                'on',
+                'off',
+              ]),
+              'kind': 'power',
+            }),
+            dict({
+              'available': True,
+              'basis': 'owner-configured',
+              'enum': list([
+                'cool',
+                'heat',
+                'dry',
+                'fan',
+                'auto',
+              ]),
+              'kind': 'mode',
+            }),
+            dict({
+              'available': True,
+              'basis': 'unit-reported-range',
+              'enum': None,
+              'kind': 'setpoint',
+              'ranges': dict({
+                'auto': dict({
+                  'max': 31.0,
+                  'min': 16.0,
+                }),
+                'cool': dict({
+                  'max': 31.0,
+                  'min': 16.0,
+                }),
+                'dry': dict({
+                  'max': 31.0,
+                  'min': 16.0,
+                }),
+                'heat': dict({
+                  'max': 31.0,
+                  'min': 10.0,
+                }),
+              }),
+              'step': 0.5,
+              'unit': 'C',
+            }),
+            dict({
+              'available': True,
+              'basis': 'unit-reported-range',
+              'cool': dict({
+                'max': 31.0,
+                'min': 18.0,
+              }),
+              'enum': None,
+              'heat': dict({
+                'max': 28.0,
+                'min': 10.0,
+              }),
+              'kind': 'setpoint_band',
+              'step': 0.5,
+              'unit': 'C',
+            }),
+            dict({
+              'available': True,
+              'basis': 'verified-family-control-evidence',
+              'enum': list([
+                'quiet',
+                'low',
+                'mid_low',
+                'mid_high',
+                'high',
+                'auto',
+              ]),
+              'kind': 'fan',
+            }),
+            dict({
+              'available': True,
+              'basis': 'owner-configured',
+              'enum': list([
+                'auto',
+                'pos1',
+                'pos2',
+                'pos3',
+                'pos4',
+                'pos5',
+                'swing',
+              ]),
+              'kind': 'vane',
+            }),
+            dict({
+              'available': True,
+              'basis': 'owner-configured',
+              'enum': list([
+                'far_left',
+                'left',
+                'center',
+                'right',
+                'far_right',
+                'split',
+                'swing',
+              ]),
+              'kind': 'hvane',
+            }),
+          ]),
+          'equipment_id': 1,
+          'id': 'z1',
+          'lead': 1,
+          'members': list([
+            dict({
+              'equipment_id': 1,
+              'unit': 1,
+            }),
+          ]),
+          'name': '**REDACTED**',
+        }),
+      ]),
+    }),
+    'entry': dict({
+      'data': dict({
+        'host': '**REDACTED**',
+      }),
+      'title': '**REDACTED**',
+      'unique_id': '**REDACTED**',
+    }),
+    'issues': list([
+    ]),
+    'readings': dict({
+      '1': dict({
+        'ambient_temp': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '7.0',
+        }),
+        'compressor_hz': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '28',
+        }),
+        'energy_kwh': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '123.4',
+        }),
+        'fan': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': 'auto',
+        }),
+        'fault': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '',
+        }),
+        'hvane': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': 'center',
+        }),
+        'intake_temp': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '21.5',
+        }),
+        'mode': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': 'auto',
+        }),
+        'operation_on': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': 'on',
+        }),
+        'power': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': 'on',
+        }),
+        'power_w': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '450',
+        }),
+        'target_temp': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '22.0',
+        }),
+        'target_temp_cool': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '24.0',
+        }),
+        'target_temp_heat': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': '20.0',
+        }),
+        'vane': dict({
+          'freshness': 'current',
+          'status': 'ok',
+          'validity': 'valid',
+          'value': 'auto',
+        }),
+      }),
+    }),
+    'stream': dict({
+      'available': True,
+      'bus_hint': 'up',
+    }),
+    'units': dict({
+      '1': dict({
+        'climate_action': 'heating',
+        'reach': 'reachable',
+      }),
+    }),
+    'zones': dict({
+      'z1': dict({
+        'lead': 1,
+        'members': list([
+          1,
+        ]),
+        'shown': 1,
+      }),
+    }),
+  })
+# ---
