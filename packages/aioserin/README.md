@@ -50,12 +50,13 @@ async with aiohttp.ClientSession() as session:
 | `is_serin_hostname`, `ZEROCONF_MATCHER`, `DHCP_MATCHERS` | section 4.2 and Home Assistant's matchers |
 | `SerinClient(session, host, *, port, token, request_timeout, min_version)` | HTTP, one request at a time: `probe()`, `obtain_token(name, password)`, `revoke_token()`, `get_common(expected_id=)`, `post_zone_command` / `get_zone_command`, `post_unit_command` / `get_unit_command`, `clear_issue` |
 | `SerinController(client, *, expected_id, reconnect, …)` | the stream kept attached: `start()`, `stop()`, `run()`, `wait_ready()`, `add_listener()`, `events()`, `refresh_common()`; commands `zone_command()`, `set_power/mode/setpoint/setpoint_band/fan/vane/hvane()`, `filter_reset()`, `clear_issue()`; `validate_zone_command()`, `validate_filter_reset()` |
-| `controller.common` | the last `CommonDocument` (units, zones, `Constraints` with `SetpointConstraint.range_for(mode)` and `SetpointBandConstraint`) |
+| `controller.common` | the last `CommonDocument` (units, zones, `Constraints` with `SetpointConstraint.range_for(mode)` and `SetpointBandConstraint`, and the described readings: `readings` by key, `Unit.readings`, `described(addr)`) |
 | `controller.state` | the `LiveState`: `units`, `zones`, `readings[addr][key]`, `issues[(def, subject)]`, `device`, `bus_down`, `unit_available()`, `zone_reading()`, `zone_mode()` |
 | `controller.boundary`, `.adm`, `.adm_expires`, `.crev`, `.bus_hint`, `.available` | the last `boundary` and the stream's state |
 | `Event(type, message, error)`, `EventType` | `CONNECTED`, `SYNCED`, `MESSAGE`, `COMMON`, `DISCONNECTED`, `STOPPED` |
 | messages | `DeviceMessage`, `ZoneMessage`, `UnitMessage`, `ObsMessage` (`number`, `is_on`, `word`, `is_current`), `SeenMessage`, `CondMessage`, `BoundaryMessage`, `OutcomeMessage`, `UnknownMessage`; `parse_message()` |
 | `CommandResult` | `outcome`, `ns_reason`, `category`, `source` (`post`, `stream`, `readback`); `raise_for_outcome()` |
+| described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`), `DescribedReading`, `ReadingKind`, `Quantity`; `READING_KEYS` and `SETTING_KEYS` (contract 7.7) |
 | helpers | `decimal_text`, `parse_decimal`, `problem_slug`, `make_request_id`, `token_name_for`, `not_sent_category` |
 
 ### Exceptions
@@ -127,6 +128,17 @@ SerinError
   `heat` not above `cool`, each on the grid in its range; the filter reset
   only while the unit offers it and its `filter_sign` reading is current and
   valid (7.5.4).
+- **Described readings** (contract 7.7, since 0.2.0). Read leniently, element
+  by element (N11): a malformed element is skipped, a second element with the
+  same key is skipped, a unit's key with no description at the top is left
+  out of `described(addr)`, a `polled` that is not a boolean is `False`, an
+  unknown `kind` is `ReadingKind.UNKNOWN`, and an unknown `quantity` word is
+  `NUMBER` or `TEXT` by kind (`BOOLEAN` for `onoff`; the word stays in
+  `quantity_word`). A malformed `readings` never fails the static read. A
+  controller that sends none gives empty lists and nothing else changes.
+  The stream's state holds every reading the controller sends, described or
+  not, in `state.readings[addr][key]`; `ObsMessage.known` stays true only for
+  the named keys of section 8.
 - **Availability.** Use `state.bus_down` (the `bus_down` issue), not
   `boundary.bus` (N1); a unit is available while its `reach` is
   `reachable`; issue entities follow only the controller's availability.

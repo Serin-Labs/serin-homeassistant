@@ -1,0 +1,166 @@
+"""Described readings (contract 7.7): the models, their lenient reading
+(N11), and the stream's state against the mock."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+
+from aioserin import (
+    SETTING_KEYS,
+    CommonDocument,
+    DescribedReading,
+    EventType,
+    ObsMessage,
+    Quantity,
+    ReadingDescription,
+    ReadingKind,
+    SerinClient,
+    UnitReading,
+)
+from serin_mock import RunningMock
+from support import ControllerFactory, hook
+
+WIRE = Path(__file__).resolve().parents[3] / "fixtures" / "wire"
+
+
+def wire_common(name: str) -> dict[str, Any]:
+    doc: dict[str, Any] = json.loads((WIRE / name / "common.json").read_text())
+    return doc
+
+
+def test_hub_descriptions_and_unit_lists() -> None:
+    common = CommonDocument.parse(wire_common("hub"))
+    assert len(common.readings) == 22
+    pressure = common.readings["pressure_high"]
+    assert pressure == ReadingDescription(
+        key="pressure_high",
+        name="High pressure",
+        kind=ReadingKind.NUMBER,
+        unit="MPa",
+        quantity=Quantity.PRESSURE,
+        quantity_word="pressure",
+    )
+    # A quantity word this library does not know is number or text by kind.
+    duty = common.readings["comp_duty"]
+    assert (duty.quantity, duty.quantity_word) == (Quantity.NUMBER, "duty_cycle")
+    assert common.readings["defrost"].kind is ReadingKind.ONOFF
+    assert common.readings["op_stage"].kind is ReadingKind.ENUM
+
+    north = common.units[51]
+    assert UnitReading("lev1", polled=False) in north.readings
+    assert common.units[6].readings == ()  # a unit with none
+    described = common.described(51)
+    assert described[0] == DescribedReading(common.readings["compressor_hz"], polled=True)
+    assert described[0].key == "compressor_hz"
+    assert [d.key for d in common.described(1)] == [
+        "intake_temp",
+        "pipe_temp",
+        "liquid_pipe_temp",
+        "remote_temp",
+    ]
+    assert common.described(99) == ()
+    assert not SETTING_KEYS & set(common.readings)
+
+
+def test_a_controller_that_sends_none_has_none() -> None:
+    common = CommonDocument.parse(wire_common("single"))
+    assert common.readings == {}
+    assert common.units[1].readings == ()
+    assert common.described(1) == ()
+
+
+def test_malformed_readings_are_skipped_not_fatal() -> None:
+    """N11: element by element; a malformed member never fails the read."""
+    doc = wire_common("hub")
+    broken = copy.deepcopy(doc)
+    broken["readings"] = [
+        "not an object",
+        {"key": "", "name": "Empty key", "kind": "number", "unit": "", "quantity": "number"},
+        {"key": "no_name", "kind": "number", "unit": "", "quantity": "number"},
+        {"key": "no_kind", "name": "No kind", "unit": "", "quantity": "number"},
+        {"key": "odd", "name": "Odd", "kind": "gauge", "unit": 3},
+        {"key": "flag", "name": "Flag", "kind": "onoff", "unit": "", "quantity": "lamp"},
+        {"key": "flag", "name": "Again", "kind": "text", "unit": "", "quantity": "text"},
+    ]
+    north = next(u for u in broken["units"] if u["addr"] == 51)
+    north["readings"] = [
+        {"key": "flag", "polled": "yes"},
+        {"key": "flag", "polled": True},
+        {"key": "odd", "polled": True},
+        {"key": "ghost", "polled": True},
+        {"polled": True},
+        7,
+    ]
+    next(u for u in broken["units"] if u["addr"] == 52)["readings"] = {"not": "a list"}
+    common = CommonDocument.parse(broken)
+    assert set(common.readings) == {"odd", "flag"}
+    odd = common.readings["odd"]
+    assert (odd.kind, odd.unit, odd.quantity, odd.quantity_word) == (
+        ReadingKind.UNKNOWN,
+        "",
+        Quantity.TEXT,
+        "",
+    )
+    flag = common.readings["flag"]
+    assert (flag.name, flag.quantity) == ("Flag", Quantity.BOOLEAN)
+    assert common.units[51].readings == (
+        UnitReading("flag", polled=False),
+        UnitReading("odd", polled=True),
+        UnitReading("ghost", polled=True),
+    )
+    assert [d.key for d in common.described(51)] == ["flag", "odd"]  # no "ghost"
+    assert common.units[52].readings == ()
+
+    broken["readings"] = "not a list"
+    assert CommonDocument.parse(broken).readings == {}
+
+
+async def test_state_keeps_described_readings_and_follows_the_lists(
+    session: aiohttp.ClientSession,
+    hub: RunningMock,
+    hub_client: SerinClient,
+    make_controller: ControllerFactory,
+) -> None:
+    controller, events = await make_controller(hub_client)
+    assert controller.common is not None
+    reading = controller.state.reading(51, "pressure_high")
+    assert isinstance(reading, ObsMessage)
+    assert reading.number is not None
+    assert str(reading.number) == "2.71"
+    assert not reading.known  # not a named key
+    assert controller.state.reading(51, "oil_recovery") is None  # no value yet
+
+    start = len(events.events)
+    await hook(session, hub, "obs", {"unit": 51, "key": "superheat", "value": "20.5"})
+    await events.wait_for(
+        lambda e: isinstance(e.message, ObsMessage) and e.message.key == "superheat",
+        start=start,
+    )
+    superheat = controller.state.reading(51, "superheat")
+    assert superheat is not None
+    assert superheat.value == "20.5"
+
+    start = len(events.events)
+    await hook(session, hub, "reading/polled", {"unit": 51, "key": "lev1", "polled": True})
+    await events.wait_for(lambda e: e.type is EventType.COMMON, start=start)
+    assert UnitReading("lev1", polled=True) in controller.common.units[51].readings
+
+    start = len(events.events)
+    description = {"name": "Gas pipe temperature", "kind": "number", "unit": "°C",
+                   "quantity": "temperature"}  # fmt: skip
+    await hook(
+        session,
+        hub,
+        "reading/add",
+        {"unit": 4, "key": "gas_pipe_temp", "polled": False, "description": description},
+    )
+    await events.wait_for(lambda e: e.type is EventType.COMMON, start=start)
+    assert controller.common.readings["gas_pipe_temp"].quantity is Quantity.TEMPERATURE
+    assert controller.common.described(4)[-1] == DescribedReading(
+        controller.common.readings["gas_pipe_temp"], polled=False
+    )

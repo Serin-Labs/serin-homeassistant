@@ -29,7 +29,7 @@ PACKAGE = Path(__file__).resolve().parents[1]
 def test_package_metadata() -> None:
     project = tomllib.loads((PACKAGE / "pyproject.toml").read_text())["project"]
     assert project["name"] == "aioserin"
-    assert project["version"] == aioserin.__version__ == "0.1.0"
+    assert project["version"] == aioserin.__version__ == "0.2.0"
     assert project["license"] == "Apache-2.0"
     assert (PACKAGE / "src" / "aioserin" / "py.typed").exists()
     assert "Apache License" in (PACKAGE / "LICENSE").read_text()
