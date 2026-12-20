@@ -22,11 +22,14 @@ Assistant when it occurs, so Home Assistant does not poll it.
 1. Install the integration through the Home Assistant Marketplace (HACS),
    or copy the folder `custom_components/serin` into the `custom_components`
    folder of your Home Assistant configuration.
-2. Restart Home Assistant.
+2. Restart Home Assistant. Home Assistant can discover controllers only
+   after this restart.
 3. Home Assistant finds Serin controllers on your network by itself. Go to
    **Settings** > **Devices & services**. If the controller shows as
    **Discovered**, select **Add**. If it does not show, select
-   **Add integration**, search for **Serin**, and enter the address of the
+   **Add integration** and search for **Serin**. Home Assistant shows the
+   controllers it finds on your network that are not set up. Select your
+   controller, or select **Enter an address** and enter the address of the
    controller.
 4. If the controller has a password, enter it. Home Assistant uses the
    password one time to get a token of its own from the controller. Home

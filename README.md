@@ -3,10 +3,10 @@
 A native Home Assistant integration for Serin heat pump controllers, and the
 contract it talks to them through.
 
-Status: the integration (`custom_components/serin/`) is complete and tested
-against the mock controller; it has not yet run against a real controller
-or been released. It needs `aioserin` on PyPI before it can be installed
-from the Marketplace (`docs/integration.md` describes it for users). This
+Status: the integration (`custom_components/serin/`) is complete, tested
+against the mock controller, and runs against real controllers; it has not
+had a release yet. Its library `aioserin` is on PyPI (0.2.0).
+`docs/integration.md` describes the integration for users. This
 repository also holds the contract every Serin firmware serves to
 integrations (the **Common API**), example documents, a mock controller, a
 conformance suite, and the client library `aioserin`.
@@ -20,7 +20,7 @@ conformance suite, and the client library `aioserin`.
 | `src/serin_mock/` | A mock controller that serves the Common API from the fixtures over HTTP and WebSocket |
 | `src/serin_conformance/` | A pytest suite that checks a host (the mock or a real controller) against the contract |
 | `tests/` | Tests of the repository and of the mock; `tests/components/serin/` tests the integration |
-| `packages/aioserin/` | `aioserin`, the async client library of the Common API: its own package, published to PyPI later. See `packages/aioserin/README.md` |
+| `packages/aioserin/` | `aioserin`, the async client library of the Common API: its own package, published to PyPI from a tag `aioserin-v<version>`. See `packages/aioserin/README.md` |
 | `custom_components/serin/` | The Home Assistant integration (domain `serin`). Users' documentation: `docs/integration.md` |
 | `docs/` | The integration's documentation for users |
 

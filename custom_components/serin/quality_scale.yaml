@@ -15,12 +15,11 @@ rules:
   config-flow: done
   config-flow-test-coverage: done
   dependency-transparency:
-    status: todo
+    status: done
     comment: >
       aioserin is built in this public repository and published to PyPI by
-      .github/workflows/publish.yml on a tag aioserin-v<version>. The
-      manifest pins 0.2.0, which is published after the pull request that
-      made it is merged.
+      .github/workflows/publish.yml on a tag aioserin-v<version>; the
+      manifest pins 0.2.0, which is on PyPI.
   docs-actions:
     status: exempt
     comment: The integration registers no actions of its own.
