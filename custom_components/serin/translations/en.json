@@ -39,6 +39,15 @@
       "discovery_confirm": {
         "description": "Set up the Serin controller at {host}?"
       },
+      "pick_controller": {
+        "data": {
+          "controller": "Controller"
+        },
+        "data_description": {
+          "controller": "The Serin controllers on your network that are not set up. Select **Enter an address** if your controller is not in the list."
+        },
+        "description": "Select the controller to set up."
+      },
       "reauth_confirm": {
         "description": "{name} does not accept Home Assistant's token. This occurs when the controller's password is set or changed, or when the token is deleted. Select **Submit** to get a new token.",
         "title": "Connect again"
@@ -238,6 +247,13 @@
     "wrong_device": {
       "title": "Another device answers at the address of {name}",
       "description": "Home Assistant reached another device at the address it has for the Serin controller {name}, so it does not use that address. The controller probably has a new IP address.\n\n1. Find the controller's current IP address in your router, or on the controller's web page.\n2. Go to **Settings** > **Devices & services** and select **Serin**.\n3. On the controller's entry, select **Reconfigure** and enter the address.\n\nWhen Home Assistant discovers the controller at its new address, it does this by itself, and this repair goes away."
+    }
+  },
+  "selector": {
+    "controller": {
+      "options": {
+        "manual": "Enter an address"
+      }
     }
   }
 }

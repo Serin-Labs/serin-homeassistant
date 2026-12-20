@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from aioserin import (
+    AuthMode,
     SerinBadCredentialsError,
     SerinConnectionError,
     SerinDraftVersionError,
@@ -22,8 +23,10 @@ from aioserin import (
     token_name_for,
 )
 from custom_components.serin.const import DOMAIN
+from custom_components.serin.search import FoundController
 from homeassistant.config_entries import (
     SOURCE_DHCP,
+    SOURCE_IGNORE,
     SOURCE_USER,
     SOURCE_ZEROCONF,
     ConfigEntryState,
@@ -288,6 +291,216 @@ async def test_user_already_configured(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert hub_entry.data[CONF_TOKEN] != old_token
+
+
+# ----- user: controllers found on the network ------------------------------------
+
+OTHER_ID = "02c0ffee0009"
+
+
+def pick_options(result: Any) -> list[tuple[str, str]]:
+    """The pick list's choices, as (value, label)."""
+    [selector] = result["data_schema"].schema.values()
+    return [(o["value"], o["label"]) for o in selector.config["options"]]
+
+
+async def test_user_picks_found_controller(
+    hass: HomeAssistant, hub: RunningMock, found_controllers: list[FoundController]
+) -> None:
+    """A found controller goes on as a discovered one: its identifier is the
+    unique ID, and the password step follows."""
+    found_controllers[:] = [
+        FoundController(HUB_ID, "Example House", hub.host, AuthMode.TOKEN),
+        FoundController(OTHER_ID, "Garage", "192.0.2.20", AuthMode.NONE),
+    ]
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pick_controller"
+    assert pick_options(result) == [
+        (HUB_ID, f"Example House ({hub.host})"),
+        (OTHER_ID, "Garage (192.0.2.20)"),
+        ("manual", "Enter an address"),
+    ]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": HUB_ID}
+    )
+    assert result["step_id"] == "auth"
+    assert result["description_placeholders"] == {"host": hub.host}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: HUB_PASSWORD}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == HUB_ID
+    assert result["data"][CONF_HOST] == hub.host
+    assert result["data"][CONF_PORT] == hub.port
+
+
+async def test_user_picks_controller_in_mode_none(
+    hass: HomeAssistant, single: RunningMock, found_controllers: list[FoundController]
+) -> None:
+    found_controllers.append(FoundController(SINGLE_ID, "Den", single.host, AuthMode.NONE))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"controller": SINGLE_ID}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == SINGLE_ID
+    assert CONF_TOKEN not in result["data"]
+
+
+async def test_user_found_controllers_with_entry_left_out(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    found_controllers: list[FoundController],
+) -> None:
+    """A controller with an entry is not offered; with nothing else found,
+    the address form shows as before. An ignored controller is offered:
+    picking it is how a person sets it up after all."""
+    found_controllers.append(FoundController(HUB_ID, "Example House", hub.host, AuthMode.TOKEN))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "user"
+
+    MockConfigEntry(domain=DOMAIN, unique_id=OTHER_ID, source=SOURCE_IGNORE).add_to_hass(hass)
+    found_controllers.append(FoundController(OTHER_ID, "Garage", "192.0.2.20", AuthMode.NONE))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "pick_controller"
+    assert [value for value, _ in pick_options(result)] == [OTHER_ID, "manual"]
+
+
+async def test_user_enter_an_address(
+    hass: HomeAssistant, single: RunningMock, found_controllers: list[FoundController]
+) -> None:
+    """**Enter an address** leads to the address form, which works as before
+    and does not search again."""
+    found_controllers.append(FoundController(OTHER_ID, "Garage", "192.0.2.20", AuthMode.NONE))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": "manual"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: single.host}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == SINGLE_ID
+
+
+async def test_user_pick_error_shows_the_list_again(
+    hass: HomeAssistant, hub: RunningMock, found_controllers: list[FoundController]
+) -> None:
+    found_controllers.append(FoundController(HUB_ID, "Example House", hub.host, AuthMode.TOKEN))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch(f"{CLIENT}.probe", side_effect=SerinConnectionError("down")):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"controller": HUB_ID}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pick_controller"
+    assert result["errors"] == {"base": "cannot_connect"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": HUB_ID}
+    )
+    assert result["step_id"] == "auth"
+
+
+async def test_user_enter_an_address_after_a_failed_pick(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    single: RunningMock,
+    found_controllers: list[FoundController],
+) -> None:
+    """A controller picked first is not expected at an address typed later."""
+    found_controllers.append(FoundController(HUB_ID, "Example House", hub.host, AuthMode.TOKEN))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch(f"{CLIENT}.probe", side_effect=SerinConnectionError("down")):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"controller": HUB_ID}
+        )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": "manual"}
+    )
+    assert result["step_id"] == "user"
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: single.host}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == SINGLE_ID
+
+
+async def test_user_pick_wrong_device(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    single: RunningMock,
+    found_controllers: list[FoundController],
+) -> None:
+    """The picked controller's identifier must answer at its address, as for
+    discovery: in mode token after the token (which is then revoked), in mode
+    none at once."""
+    found_controllers[:] = [
+        FoundController(OTHER_ID, "Garage", hub.host, AuthMode.TOKEN),
+        FoundController("02c0ffee000a", "Loft", single.host, AuthMode.NONE),
+    ]
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": OTHER_ID}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: HUB_PASSWORD}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+    assert await token_names(hass, hub) == set()
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"controller": "02c0ffee000a"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+
+
+async def test_user_pick_configured_meanwhile(
+    hass: HomeAssistant, hub: RunningMock, found_controllers: list[FoundController]
+) -> None:
+    """A controller that got an entry after the search ends the flow as a
+    discovery of a known controller does."""
+    found_controllers.append(FoundController(HUB_ID, "Example House", hub.host, AuthMode.TOKEN))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=HUB_ID,
+        data={CONF_HOST: "192.0.2.30", CONF_PORT: hub.port, CONF_TOKEN: "t"},
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": HUB_ID}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == hub.host
+
+
+async def test_user_pick_discovery_in_progress(
+    hass: HomeAssistant, hub: RunningMock, found_controllers: list[FoundController]
+) -> None:
+    """The unique ID is set as for discovery: a flow already in progress for
+    the controller ends this one."""
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info(hub)
+    )
+    found_controllers.append(FoundController(HUB_ID, "Example House", hub.host, AuthMode.TOKEN))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"controller": HUB_ID}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_in_progress"
 
 
 # ----- zeroconf ----------------------------------------------------------------

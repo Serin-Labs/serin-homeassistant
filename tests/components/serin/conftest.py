@@ -12,6 +12,7 @@ import aiohttp
 import pytest
 from aioserin import SerinClient, SerinController, token_name_for
 from custom_components.serin.const import DOMAIN
+from custom_components.serin.search import FoundController
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import instance_id
@@ -32,6 +33,21 @@ def fast_controller() -> Iterator[None]:
     fast = partial(SerinController, backoff_min=0.05, backoff_max=0.2, backoff_capacity=0.1)
     with patch("custom_components.serin.coordinator.SerinController", fast):
         yield
+
+
+@pytest.fixture(autouse=True)
+def found_controllers() -> Iterator[list[FoundController]]:
+    """What the user step's search finds on the network: nothing, unless a
+    test adds controllers to this list. The search itself is tested with a
+    fake zeroconf instance (test_search.py)."""
+    found: list[FoundController] = []
+
+    async def find(hass: HomeAssistant) -> list[FoundController]:
+        del hass
+        return list(found)
+
+    with patch("custom_components.serin.config_flow.async_find_controllers", find):
+        yield found
 
 
 @pytest.fixture

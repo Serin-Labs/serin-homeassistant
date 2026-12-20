@@ -45,6 +45,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import instance_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -54,8 +58,12 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import DEFAULT_PORT, DOMAIN, LOGGER
 from .coordinator import SerinCoordinator
+from .search import FoundController, async_find_controllers
 
 HOST_SCHEMA = probatio.Schema({probatio.Required(CONF_HOST): TextSelector()})
+CONF_CONTROLLER = "controller"
+#: The pick list's choice that leads to the address form.
+MANUAL = "manual"
 PASSWORD_SCHEMA = probatio.Schema(
     {
         probatio.Required(CONF_PASSWORD): TextSelector(
@@ -87,6 +95,9 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         #: entry's during reauthentication and reconfiguration (contract 4.4).
         self._expected_id: str | None = None
         self._client: SerinClient | None = None
+        #: Controllers the user step found on the network, by identifier;
+        #: ``None`` until it has looked.
+        self._found: dict[str, FoundController] | None = None
 
     def _new_client(self, host: str, port: int, token: str | None = None) -> SerinClient:
         self._client = SerinClient(async_get_clientsession(self.hass), host, port=port, token=token)
@@ -96,7 +107,19 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @override
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The user types the controller's address."""
+        """Offer the controllers on the network that have no entry; with none,
+        or after **Enter an address**, the user types the address. Home
+        Assistant reads an integration's discovery matchers only when it
+        starts, so this step looks for controllers itself."""
+        if user_input is None and self._found is None:
+            configured = self._async_current_ids(include_ignore=False)
+            self._found = {
+                c.device_id: c
+                for c in await async_find_controllers(self.hass)
+                if c.device_id not in configured
+            }
+            if self._found:
+                return await self.async_step_pick_controller()
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
@@ -107,6 +130,51 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(HOST_SCHEMA, user_input),
+            errors=errors,
+        )
+
+    async def async_step_pick_controller(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The user picks a controller the search found, or chooses to enter
+        an address. A picked controller goes on as a discovered one: the same
+        unique ID, the same sign-in, the same identity checks (contract 4.4)."""
+        if TYPE_CHECKING:
+            assert self._found is not None
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            choice = user_input[CONF_CONTROLLER]
+            if choice not in self._found:
+                # Enter an address: a controller picked before, whose probe
+                # failed, is no longer expected there.
+                self._expected_id = None
+                return await self.async_step_user()
+            picked = self._found[choice]
+            result = await self._async_found(picked.device_id, picked.auth_mode, picked.host)
+            if result is not None:
+                return result
+            result, errors = await self._async_probe()
+            if result is not None:
+                return result
+        options = [
+            SelectOptionDict(value=c.device_id, label=f"{c.name} ({c.host})")
+            for c in self._found.values()
+        ]
+        options.append(SelectOptionDict(value=MANUAL, label="Enter an address"))
+        schema = probatio.Schema(
+            {
+                probatio.Required(CONF_CONTROLLER): SelectSelector(
+                    SelectSelectorConfig(
+                        options=options,
+                        mode=SelectSelectorMode.LIST,
+                        translation_key=CONF_CONTROLLER,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="pick_controller",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
         )
 
@@ -156,14 +224,25 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         if address is None:
             return self.async_abort(reason="no_ipv4_address")
+        result = await self._async_found(record.id, record.auth_mode, str(address))
+        if result is not None:
+            return result
+        return await self.async_step_discovery_confirm()
+
+    async def _async_found(
+        self, device_id: str, mode: AuthMode | None, host: str
+    ) -> ConfigFlowResult | None:
+        """A controller announced by zeroconf, found by discovery or by the user
+        step's search: the flow takes its identifier as unique ID and expects
+        it at the address. A configured controller ends the flow here."""
         # Every controller serves the Common API on port 80 (contract 2, 4.1);
         # the port in the record is not taken.
-        self._host = str(address)
-        self._expected_id = record.id
-        await self.async_set_unique_id(record.id)
-        if (entry := self._entry_of(record.id)) is not None:
-            return self._async_update_known(entry, record.auth_mode)
-        return await self.async_step_discovery_confirm()
+        self._host, self._port = host, DEFAULT_PORT
+        self._expected_id = device_id
+        await self.async_set_unique_id(device_id)
+        if (entry := self._entry_of(device_id)) is not None:
+            return self._async_update_known(entry, mode)
+        return None
 
     @override
     async def async_step_dhcp(self, discovery_info: DhcpServiceInfo) -> ConfigFlowResult:
