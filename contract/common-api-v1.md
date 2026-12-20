@@ -721,10 +721,15 @@ Rules:
    what has been observed, so a reading never changes the document (S31).
    They change when the firmware changes, when a unit joins or leaves, and
    when the person changes detailed polling; `crev` then moves (7.6).
-2. A controller lists no setting (`power`, `mode`, `target_temp`,
-   `target_temp_heat`, `target_temp_cool`, `fan`, `vane`, `hvane`). It may
-   list another named key (section 8); a client skips a key it has a named
-   entity for.
+2. A controller describes readings, not the settings of a unit. A
+   setting here is a value stored in the unit to configure it, such as an
+   installer setting; a controller leaves such values out of the lists.
+   Which values are settings is the firmware's judgement, and a client
+   cannot check it from the key. A controller may list any named key of
+   section 8, including the keys of the command kinds (`power`, `mode`,
+   `target_temp`, `target_temp_heat`, `target_temp_cool`, `fan`, `vane`,
+   `hvane`); a client skips a key it has a named entity for, so a listed
+   named key makes no second entity.
 3. Values travel as ordinary `obs` messages (9.7), as text (section 2). A
    described reading with no value yet has no `obs` message; a client shows
    it as unknown. A `number` value is decimal text (S1); an `onoff` value
@@ -1432,7 +1437,7 @@ S32 added, when the design made the static read a static view
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
-| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; no setting is listed; values are ordinary `obs` messages; a key never changes meaning |
+| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
 
 ## Appendix B: problem types
 
