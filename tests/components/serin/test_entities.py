@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from aioserin import SerinCommandUnconfirmedError
 from custom_components.serin.const import DOMAIN
+from custom_components.serin.sensor import SENSORS
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
 from homeassistant.components.button import SERVICE_PRESS
 from homeassistant.const import (
@@ -18,6 +19,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from syrupy.assertion import SnapshotAssertion
 
@@ -202,3 +204,25 @@ async def test_entity_unique_ids(
     assert entry is not None
     assert entry.unique_id == f"{HUB_ID}_u107_intake_temp"
     assert entry.platform == DOMAIN
+
+
+async def test_temperature_precision_in_fahrenheit(
+    hass: HomeAssistant, single_entry: MockConfigEntry, entity_registry: er.EntityRegistry
+) -> None:
+    """The temperature sensors suggest one decimal, also in °F. Home
+    Assistant 2026.12 infers one decimal for a temperature without it; the
+    integration states it rather than depend on that."""
+    precision = {d.key: d.suggested_display_precision for d in SENSORS}
+    assert precision["intake_temp"] == precision["ambient_temp"] == 1
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await setup_entry(hass, single_entry, [Platform.SENSOR])
+    for entity_id in (
+        "sensor.den_heat_pump_outdoor_temperature",
+        "sensor.den_heat_pump_room_temperature",
+    ):
+        entry = entity_registry.async_get(entity_id)
+        assert entry is not None
+        assert entry.options["sensor"]["suggested_display_precision"] == 1
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.attributes["unit_of_measurement"] == "°F"

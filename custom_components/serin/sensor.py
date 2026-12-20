@@ -37,6 +37,8 @@ SENSORS: tuple[SerinSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        # One decimal also after conversion: °F otherwise shows two.
+        suggested_display_precision=1,
     ),
     SerinSensorEntityDescription(
         key=ReadingKey.AMBIENT_TEMP,
@@ -44,6 +46,7 @@ SENSORS: tuple[SerinSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
     ),
     SerinSensorEntityDescription(
         key=ReadingKey.COMPRESSOR_HZ,
