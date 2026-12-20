@@ -95,8 +95,13 @@ firmware sends no list, and then only the entities above show.
   of the controller's entry, all new service readings are disabled, and
   Home Assistant does not enable them. Enable the entities that you want.
 - A reading with no value yet shows as unknown.
-- Pressures show in kPa or in the pressure unit of your Home Assistant.
-  Temperatures show with one decimal.
+- Pressures show in kPa or in the pressure unit of your Home Assistant,
+  without decimals. Temperatures show with one decimal, also in °F.
+- Home Assistant applies the display precision where it shows a value. The
+  state itself keeps all the decimals of a converted value, for example
+  33.08 °F for 0.6 °C. The REST API, **Developer tools** > **States** and
+  the template `states('sensor.x')` show that value; the template
+  `states('sensor.x', rounded=True)` shows the rounded value.
 - When a reading leaves the controller's list, for example after a firmware
   update, Home Assistant removes its entity.
 
