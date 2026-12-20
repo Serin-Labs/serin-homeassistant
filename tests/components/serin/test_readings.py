@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from aioserin import DescribedReading, Quantity, ReadingDescription, ReadingKind
 from custom_components.serin.const import DOMAIN
-from custom_components.serin.readings import sensor_meta
+from custom_components.serin.readings import NAMED_KEYS, sensor_meta
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
@@ -137,6 +137,48 @@ async def test_entities_from_the_lists(
     described = [e for e in entries if is_described(e)]
     # 17 indoor units with 3 keys, 17 on unit 51 (not compressor_hz), 5 on unit 52.
     assert len(described) == 17 * 3 + 17 + 5
+
+
+async def test_no_generic_entity_for_a_named_key(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Rule 2: a controller may list any named key, the command kinds' keys
+    too; the integration makes no described entity for one, and a change of
+    the lists leaves the named entities alone."""
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    data = hub_entry.runtime_data.data
+    listed_named = {
+        (addr, reading.key)
+        for addr, unit in data.common.units.items()
+        for reading in unit.readings
+        if reading.key in NAMED_KEYS
+    }
+    assert {key for _, key in listed_named} == {
+        "power", "mode", "target_temp", "fan", "vane", "hvane", "intake_temp", "compressor_hz",
+    }  # fmt: skip
+    assert len(listed_named) == 16 * 5 + 6 + 1 + 1
+    entries = er.async_entries_for_config_entry(entity_registry, hub_entry.entry_id)
+    by_unique_id: dict[str, list[er.RegistryEntry]] = {}
+    for entry in entries:
+        by_unique_id.setdefault(entry.unique_id, []).append(entry)
+    for addr, key in listed_named:
+        found = by_unique_id.get(f"{HUB_ID}_{data.topology.unit_keys[addr]}_{key}", [])
+        assert len(found) <= 1, (addr, key)
+        assert not [e for e in found if is_described(e)], (addr, key)
+    names = {d.name for key, d in data.common.readings.items() if key in NAMED_KEYS}
+    assert not [e for e in entries if is_described(e) and e.original_name in names]
+
+    room = registry_entry(entity_registry, "u1", "intake_temp").entity_id
+    for key in ("intake_temp", "power"):
+        await mock_hook(hub, "reading/polled", {"unit": 1, "key": key, "polled": False})
+    await mock_hook(hub, "reading/remove", {"unit": 51, "key": "compressor_hz"})
+    await wait_for(lambda: "compressor_hz" not in hub_entry.runtime_data.data.common.readings)
+    await hass.async_block_till_done()
+    assert state_of(hass, room) == "20.5"
+    assert registry_entry(entity_registry, "u51", "compressor_hz").translation_key is not None
 
 
 async def test_values_follow_the_stream(
