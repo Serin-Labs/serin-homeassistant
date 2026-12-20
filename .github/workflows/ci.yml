@@ -1,8 +1,9 @@
 name: CI
 
-# Lint, type check and tests for the mock controller, the conformance suite
-# and the client library aioserin. README.md ("Checks") lists the same steps
-# to run locally.
+# Lint, type check and tests for the mock controller, the conformance suite,
+# the client library aioserin and the Home Assistant integration, and Home
+# Assistant's and the Marketplace's validation of the integration. README.md
+# ("Checks") lists the same steps to run locally.
 on:
   push:
     branches: [main]
@@ -68,3 +69,49 @@ jobs:
       - run: mypy
       - name: Tests of aioserin against the mock, with coverage
         run: pytest --cov=aioserin --cov-report=term-missing --cov-fail-under=95
+
+  integration:
+    # The Home Assistant integration, with Home Assistant's test plugin, on
+    # the newest release (requirements-ha.txt) and on the oldest release
+    # hacs.json names. aioserin comes from this checkout, not from PyPI.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        home-assistant: ["2026.12.3", "2026.12.0"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Home Assistant ${{ matrix.home-assistant }} and the test tools
+        run: |
+          grep -v '^pytest-homeassistant==' requirements-ha.txt > "$RUNNER_TEMP/requirements.txt"
+          python -m pip install -r "$RUNNER_TEMP/requirements.txt" \
+            "pytest-homeassistant==${{ matrix.home-assistant }}"
+      - run: python -m pip install --no-deps -e . -e packages/aioserin
+      - name: The oldest Home Assistant release is the one hacs.json names
+        if: matrix.home-assistant == '2026.12.0'
+        run: python -c "import json, sys; sys.exit(json.load(open('hacs.json'))['homeassistant'] != '${{ matrix.home-assistant }}')"
+      - name: Strict typing
+        run: mypy custom_components/serin $(git ls-files 'tests/components/*.py')
+      - name: Tests, with aioserin's requires-python checked against Home Assistant's
+        run: >
+          pytest -c tests/components/pytest.ini --rootdir . tests/components
+          --cov=custom_components.serin --cov-report=term-missing --cov-fail-under=95
+
+  hassfest:
+    # Home Assistant's own validation of an integration's manifest,
+    # translations, services and brand files.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    # The Home Assistant Marketplace's validation of the repository.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
