@@ -28,11 +28,6 @@ from .const import DOMAIN
 from .coordinator import CONTROLLER, SerinCoordinator, unit_subject, zone_subject
 
 
-def zone_number(zone_id: str) -> str:
-    """``z4`` to ``4``, for a zone the owner has not named."""
-    return zone_id[1:] if zone_id[:1] == "z" and zone_id[1:].isdigit() else zone_id
-
-
 class SerinEntity(CoordinatorEntity[SerinCoordinator]):
     """An entity of one controller. ``subject`` names the stream messages that
     wake it: the controller's, one unit's or one zone's."""
@@ -55,41 +50,7 @@ class SerinEntity(CoordinatorEntity[SerinCoordinator]):
 
     def _device_info(self, identifier: str) -> DeviceInfo:
         """The device an entity belongs to, by its identifier (topology)."""
-        coordinator = self.coordinator
-        topology = coordinator.data.topology
-        common = coordinator.data.common
-        if identifier == topology.controller:
-            return DeviceInfo(identifiers={(DOMAIN, identifier)})
-        info: dict[str, Any] = {
-            "identifiers": {(DOMAIN, identifier)},
-            "via_device_id": coordinator.controller_device,
-        }
-        zone_id = next((z for z, i in topology.zones.items() if i == identifier), None)
-        if zone_id is not None:
-            zone = common.zones[zone_id]
-            if len(zone.members) == 1 and (unit := common.unit(zone.lead)) is not None:
-                info["model"] = unit.model
-            info.update(_name(zone.name, "zone", {"zone": zone_number(zone.id)}))
-            return DeviceInfo(**info)
-        addr = next(a for a, i in topology.units.items() if i == identifier)
-        unit = common.units[addr]
-        info["model"] = unit.model
-        home = common.zone(unit.zone_id) if unit.zone_id is not None else None
-        if unit.is_outdoor:
-            info.update(_name(unit.name or "", "outdoor_unit", {"addr": str(addr)}))
-        elif home is not None:
-            label = home.name or zone_number(home.id)
-            info.update(_name("", "zone_unit", {"zone": label, "addr": str(addr)}))
-        else:
-            info.update(_name("", "indoor_unit", {"addr": str(addr)}))
-        return DeviceInfo(**info)
-
-
-def _name(name: str, key: str, placeholders: dict[str, str]) -> dict[str, Any]:
-    """A device's name: the owner's, or a translated one."""
-    if name:
-        return {"name": name}
-    return {"translation_key": key, "translation_placeholders": placeholders}
+        return self.coordinator.device_info(identifier)
 
 
 class SerinControllerEntity(SerinEntity):

@@ -381,6 +381,44 @@ async def test_names_and_firmware_follow(
     assert controller.sw_version == "1.5.0"
 
 
+async def test_unnamed_zones(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """A zone the owner has not named (the empty string) gets a translated
+    name from its number; a name that appears later, or goes away, reaches
+    the registry without a reload."""
+    hub.controller.zones["z4"].name = ""
+    hub.controller.zones["z10"].name = ""
+    await setup_entry(hass, hub_entry)
+
+    def name(identifier: str) -> str | None:
+        device = device_registry.async_get_device_by_identifier(
+            (DOMAIN, f"{HUB_ID}_{identifier}"), hub_entry.entry_id
+        )
+        return None if device is None else device.name
+
+    assert name("z4") == "Zone 4"
+    assert name("u11") == "Zone 10 unit 11"
+    climate = hass.states.get("climate.zone_4")
+    assert climate is not None
+
+    hub.controller.zones["z4"].name = "Galley"
+    hub.controller.zones["z10"].name = "Open plan"
+    hub.controller.bump_crev()
+    hub.controller.publish_boundary("heartbeat")
+    await wait_for(lambda: name("z4") == "Galley")
+    assert name("u11") == "Open plan unit 11"
+    assert hub_entry.state is ConfigEntryState.LOADED
+
+    hub.controller.zones["z4"].name = ""
+    hub.controller.bump_crev()
+    hub.controller.publish_boundary("heartbeat")
+    await wait_for(lambda: name("z4") == "Zone 4")
+
+
 async def test_odd_units(
     hass: HomeAssistant, make_mock: MockFactory, device_registry: dr.DeviceRegistry
 ) -> None:

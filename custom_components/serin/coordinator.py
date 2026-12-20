@@ -7,7 +7,7 @@ only the entities of the unit, zone or controller it is about.
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any, override
 
 from aioserin import (
     CommonDocument,
@@ -33,6 +33,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -368,15 +369,48 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         registry.async_update_device(
             self.controller_device, name=common.name, sw_version=fw_version
         )
-        if self.data.topology.single:
-            return
-        for zone_id, identifier in self.data.topology.zones.items():
-            zone = common.zones[zone_id]
-            device = registry.async_get_device_by_identifier(
-                (DOMAIN, identifier), self.config_entry.entry_id
+        for identifier in self.data.topology.identifiers:
+            if identifier == self.data.topology.controller:
+                continue
+            # The owner's name, or the translated one while the zone or unit
+            # has none (an unnamed zone's name is the empty string).
+            registry.async_get_or_create_from_info(
+                config_entry_id=self.config_entry.entry_id,
+                device_info=self.device_info(identifier),
             )
-            if device is not None and zone.name and device.name != zone.name:
-                registry.async_update_device(device.id, name=zone.name)
+
+    def device_info(self, identifier: str) -> DeviceInfo:
+        """A device by its identifier (topology): the controller, a zone, or a
+        unit."""
+        topology = self.data.topology
+        common = self.data.common
+        if identifier == topology.controller:
+            return DeviceInfo(identifiers={(DOMAIN, identifier)})
+        info: dict[str, Any] = {
+            "identifiers": {(DOMAIN, identifier)},
+            "via_device_id": self.controller_device,
+        }
+        zone_id = next((z for z, i in topology.zones.items() if i == identifier), None)
+        if zone_id is not None:
+            zone = common.zones[zone_id]
+            if len(zone.members) == 1 and (unit := common.unit(zone.lead)) is not None:
+                info["model"] = unit.model
+            info.update(_name(zone.name, "zone", {"zone": zone_number(zone.id)}))
+            return DeviceInfo(**info)
+        addr = next(a for a, i in topology.units.items() if i == identifier)
+        unit = common.units[addr]
+        info["model"] = unit.model
+        home = common.zone(unit.zone_id) if unit.zone_id is not None else None
+        if unit.is_outdoor:
+            info.update(_name(unit.name or "", "outdoor_unit", {"addr": str(addr)}))
+        elif home is not None and home.name:
+            info.update(_name("", "zone_unit", {"zone": home.name, "addr": str(addr)}))
+        elif home is not None:
+            placeholders = {"zone": zone_number(home.id), "addr": str(addr)}
+            info.update(_name("", "zone_unit_unnamed", placeholders))
+        else:
+            info.update(_name("", "indoor_unit", {"addr": str(addr)}))
+        return DeviceInfo(**info)
 
     @callback
     def async_remove_stale_devices(self) -> None:
@@ -428,3 +462,15 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             LOGGER.debug("Zone %s did not report mode %s in time", zone_id, mode)
         finally:
             remove()
+
+
+def zone_number(zone_id: str) -> str:
+    """``z4`` to ``4``, for a zone the owner has not named."""
+    return zone_id[1:] if zone_id[:1] == "z" and zone_id[1:].isdigit() else zone_id
+
+
+def _name(name: str, key: str, placeholders: dict[str, str]) -> dict[str, Any]:
+    """A device's name: the owner's, or a translated one."""
+    if name:
+        return {"name": name}
+    return {"translation_key": key, "translation_placeholders": placeholders}

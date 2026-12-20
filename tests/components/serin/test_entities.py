@@ -179,6 +179,20 @@ async def test_update_entity(
     assert state.attributes["installed_version"] == "1.4.0"
 
 
+async def test_update_unknown_at_setup(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """Until the controller has checked, the update state is unknown: the
+    entity shows unknown, without an error."""
+    hub.controller.set_update("unknown", None)
+    await setup_entry(hass, hub_entry)
+    state = hass.states.get("update.example_house_firmware")
+    assert state is not None
+    assert state.state == STATE_UNKNOWN
+    assert state.attributes["installed_version"] == "1.4.0"
+    assert state.attributes["latest_version"] is None
+
+
 async def test_entity_unique_ids(
     hass: HomeAssistant, hub_entry: MockConfigEntry, entity_registry: er.EntityRegistry
 ) -> None:

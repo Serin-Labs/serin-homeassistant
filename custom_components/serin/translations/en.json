@@ -74,6 +74,9 @@
     },
     "zone_unit": {
       "name": "{zone} unit {addr}"
+    },
+    "zone_unit_unnamed": {
+      "name": "Zone {zone} unit {addr}"
     }
   },
   "entity": {
