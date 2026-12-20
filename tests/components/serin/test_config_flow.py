@@ -616,19 +616,40 @@ async def test_controller_back_at_address_sets_up_again(
     hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
 ) -> None:
     """An entry stopped for another device at its address is set up again
-    when discovery finds the controller there."""
+    when zeroconf names the controller there."""
     await setup_entry(hass, hub_entry)
     hub_entry.runtime_data.other_device = True
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
         await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info(hub)
         )
-        reload.assert_called_once_with(hub_entry.entry_id)
-        reload.reset_mock()
-        await hass.config_entries.flow.async_init(
+    reload.assert_called_once_with(hub_entry.entry_id)
+
+
+async def test_dhcp_sends_no_token_after_other_device(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """After another device answered at the entry's address, a DHCP sighting
+    there sends the entry's token nowhere and records nothing."""
+    await setup_entry(hass, hub_entry)
+    coordinator = hub_entry.runtime_data
+    coordinator.other_device = True
+    with (
+        patch.object(coordinator.client, "get_common") as get_common,
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+    ):
+        result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
         )
-        reload.assert_called_once_with(hub_entry.entry_id)
+    assert result["reason"] == "already_configured"
+    get_common.assert_not_called()
+    reload.assert_not_called()
+    device = device_registry.async_get_device_by_identifier((DOMAIN, HUB_ID), hub_entry.entry_id)
+    assert device is not None
+    assert (dr.CONNECTION_NETWORK_MAC, MAC) not in device.connections
 
 
 async def test_dhcp_mac_not_recorded_for_another_device(

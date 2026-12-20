@@ -247,14 +247,16 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         if entry.state is not ConfigEntryState.LOADED:
             return
         coordinator: SerinCoordinator = entry.runtime_data
+        if coordinator.other_device:
+            # Another device answered at this address: the entry's token is
+            # not sent there. Zeroconf, which names the controller without a
+            # credential, or Reconfigure brings it back.
+            return
         try:
             await coordinator.client.get_common(expected_id=coordinator.device_id)
         except SerinError as err:
             LOGGER.debug("Not recording %s for %s: %s", mac[1], entry.title, err)
             return
-        if coordinator.other_device:
-            # The controller is back at the entry's address.
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)
         registry = dr.async_get(self.hass)
         device = registry.async_get_device_by_identifier(
             (DOMAIN, coordinator.device_id), entry.entry_id
