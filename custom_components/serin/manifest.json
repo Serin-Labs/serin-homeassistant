@@ -1,7 +1,7 @@
 {
   "domain": "serin",
   "name": "Serin",
-  "codeowners": [],
+  "codeowners": ["@Serin-Labs"],
   "config_flow": true,
   "dhcp": [
     {
