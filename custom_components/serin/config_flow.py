@@ -14,6 +14,7 @@ from aioserin import (
     AuthMode,
     CommonDocument,
     Offer,
+    ProbeResult,
     SerinAuthenticationError,
     SerinBadCredentialsError,
     SerinClient,
@@ -34,12 +35,12 @@ from aioserin import (
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_RECONFIGURE,
+    ConfigEntry,
     ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_TOKEN
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import instance_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -52,6 +53,7 @@ from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import DEFAULT_PORT, DOMAIN, LOGGER
+from .coordinator import SerinCoordinator
 
 HOST_SCHEMA = probatio.Schema({probatio.Required(CONF_HOST): TextSelector()})
 PASSWORD_SCHEMA = probatio.Schema(
@@ -108,21 +110,30 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_probe(self) -> tuple[ConfigFlowResult | None, dict[str, str]]:
-        """Learn the authentication mode without a credential (contract 4.3),
-        then go on to finish (mode ``none``) or to the token (mode ``token``)."""
+    async def _async_learn_mode(
+        self,
+    ) -> tuple[ProbeResult | None, ConfigFlowResult | None, dict[str, str]]:
+        """Learn the authentication mode without a credential (contract 4.3):
+        the probe, or the abort or the form error that ends this attempt."""
         client = self._new_client(self._host, self._port)
         try:
-            probe = await client.probe()
+            return await client.probe(), None, {}
         except SerinConnectionError:
-            return None, {"base": "cannot_connect"}
+            return None, None, {"base": "cannot_connect"}
         except SerinNotCommonApiError:
-            return None, {"base": "not_serin_device"}
+            return None, None, {"base": "not_serin_device"}
         except SerinVersionError:
-            return self.async_abort(reason="unsupported_version"), {}
+            return None, self.async_abort(reason="unsupported_version"), {}
         except SerinError:
             LOGGER.exception("Unexpected error from the controller")
-            return None, {"base": "unknown"}
+            return None, None, {"base": "unknown"}
+
+    async def _async_probe(self) -> tuple[ConfigFlowResult | None, dict[str, str]]:
+        """Learn the mode, then go on to finish (mode ``none``) or to the
+        token (mode ``token``)."""
+        probe, result, errors = await self._async_learn_mode()
+        if probe is None:
+            return result, errors
         if probe.auth is AuthMode.NONE:
             if TYPE_CHECKING:
                 assert probe.common is not None
@@ -145,11 +156,13 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         if address is None:
             return self.async_abort(reason="no_ipv4_address")
+        # Every controller serves the Common API on port 80 (contract 2, 4.1);
+        # the port in the record is not taken.
         self._host = str(address)
-        self._port = discovery_info.port or DEFAULT_PORT
         self._expected_id = record.id
         await self.async_set_unique_id(record.id)
-        self._abort_if_unique_id_configured(updates={CONF_HOST: self._host, CONF_PORT: self._port})
+        if (entry := self._entry_of(record.id)) is not None:
+            return self._async_update_known(entry, record.auth_mode)
         return await self.async_step_discovery_confirm()
 
     @override
@@ -160,39 +173,31 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         mac = (dr.CONNECTION_NETWORK_MAC, dr.format_mac(discovery_info.macaddress))
         registry = dr.async_get(self.hass)
         for entry in self._async_current_entries(include_ignore=False):
-            if TYPE_CHECKING:
-                assert entry.unique_id is not None
-            if registry.async_get_device_by_connection(mac, entry.entry_id) is not None:
-                # A known controller at a new address.
-                await self.async_set_unique_id(entry.unique_id)
-                self._abort_if_unique_id_configured(updates={CONF_HOST: self._host})
             if entry.data[CONF_HOST] == self._host:
-                # Only while the controller answers there as itself.
-                if (
-                    entry.state is ConfigEntryState.LOADED
-                    and entry.runtime_data.last_update_success
-                ):
-                    _record_mac(self.hass, entry.entry_id, entry.unique_id, mac)
+                await self._async_record_mac(entry, mac)
                 return self.async_abort(reason="already_configured")
 
-        client = self._new_client(self._host, self._port)
-        try:
-            probe = await client.probe()
-        except SerinConnectionError:
-            return self.async_abort(reason="cannot_connect")
-        except SerinNotCommonApiError:
-            return self.async_abort(reason="not_serin_device")
-        except SerinVersionError:
-            return self.async_abort(reason="unsupported_version")
-        except SerinError:
-            LOGGER.exception("Unexpected error from the controller")
-            return self.async_abort(reason="unknown")
+        probe, result, errors = await self._async_learn_mode()
+        if probe is None:
+            return result or self.async_abort(reason=errors["base"])
+
+        for entry in self._async_current_entries(include_ignore=False):
+            if registry.async_get_device_by_connection(mac, entry.entry_id) is not None:
+                # A known controller's MAC address at a new address. In mode
+                # none the probe names the device there; in mode token only
+                # the mode can be compared before a credential is sent, and
+                # the entry's identity check (4.4) stays the backstop.
+                if probe.common is not None and probe.common.device.device_id != entry.unique_id:
+                    return self.async_abort(reason="already_configured")
+                return self._async_update_known(entry, probe.auth)
+
         if probe.common is not None:
             # Mode none: the probe already names the controller (4.3).
             device_id = probe.common.device.device_id
             self._expected_id = device_id
             await self.async_set_unique_id(device_id)
-            self._abort_if_unique_id_configured(updates={CONF_HOST: self._host})
+            if (known := self._entry_of(device_id)) is not None:
+                return self._async_update_known(known, AuthMode.NONE)
         elif any(
             flow["context"].get("title_placeholders", {}).get("host") == self._host
             for flow in self._async_in_progress(include_uninitialized=True)
@@ -200,6 +205,62 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             # Mode token names nobody before a token: one flow per address.
             return self.async_abort(reason="already_in_progress")
         return await self.async_step_discovery_confirm()
+
+    def _entry_of(self, device_id: str) -> ConfigEntry | None:
+        return self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id)
+
+    def _async_update_known(self, entry: ConfigEntry, mode: AuthMode | None) -> ConfigFlowResult:
+        """A configured controller found by discovery. Its address is updated
+        only when the device there uses the entry's authentication mode: an
+        entry that holds a token is never moved to a device in mode none, and
+        the reverse. The port is never taken from discovery."""
+        if mode is not _entry_mode(entry):
+            LOGGER.debug(
+                "Not moving %s to %s: the device there uses another authentication mode",
+                entry.title,
+                self._host,
+            )
+            return self.async_abort(reason="already_configured")
+        if entry.data[CONF_HOST] != self._host:
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_HOST: self._host}
+            )
+            if entry.state in (
+                ConfigEntryState.LOADED,
+                ConfigEntryState.SETUP_RETRY,
+                ConfigEntryState.SETUP_ERROR,
+            ):
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        elif entry.state in (ConfigEntryState.SETUP_RETRY, ConfigEntryState.SETUP_ERROR) or (
+            entry.state is ConfigEntryState.LOADED and entry.runtime_data.other_device
+        ):
+            # The controller is back at the entry's address.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="already_configured")
+
+    async def _async_record_mac(self, entry: ConfigEntry, mac: tuple[str, str]) -> None:
+        """Add the MAC address a DHCP discovery saw at a configured controller's
+        address to its device, so Home Assistant follows it to a new address.
+        Only while the entry is set up and the device at that address is the
+        one the entry talks to: its static read, through the entry's own
+        client, names the entry's controller (4.4)."""
+        if entry.state is not ConfigEntryState.LOADED:
+            return
+        coordinator: SerinCoordinator = entry.runtime_data
+        try:
+            await coordinator.client.get_common(expected_id=coordinator.device_id)
+        except SerinError as err:
+            LOGGER.debug("Not recording %s for %s: %s", mac[1], entry.title, err)
+            return
+        if coordinator.other_device:
+            # The controller is back at the entry's address.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, coordinator.device_id), entry.entry_id
+        )
+        if device is not None and mac not in device.connections:
+            registry.async_update_device(device.id, merge_connections={mac})
 
     async def async_step_discovery_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -308,9 +369,16 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             return self.async_update_reload_and_abort(entry, data=data)
         await self.async_set_unique_id(device_id, raise_on_progress=False)
-        # A token minted here replaced one of the same name (owner ruling R4),
-        # so a configured entry of this controller takes the new token.
-        self._abort_if_unique_id_configured(updates=data)
+        if (known := self._entry_of(device_id)) is not None:
+            mode = AuthMode.TOKEN if CONF_TOKEN in data else AuthMode.NONE
+            if mode is not _entry_mode(known):
+                # The entry keeps its address and credential; a token minted
+                # here is not kept (5.4).
+                await self._async_revoke()
+                return self.async_abort(reason="already_configured")
+            # A token minted here replaced one of the same name (owner ruling
+            # R4), so a configured entry of this controller takes the new token.
+            self._abort_if_unique_id_configured(updates=data)
         return self.async_create_entry(title=document.name, data=data)
 
     # ----- reauthentication and reconfiguration ----------------------------------
@@ -359,10 +427,16 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_reconfigure(
         self, token: str | None
     ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
-        """The entry's token, when it has one, is tried at the new address
-        first; a controller that does not hold it gets a new one."""
-        if token is None:
-            return await self._async_probe()
+        """The device at the new address must use the entry's authentication
+        mode. The entry's token, when it has one, is then tried there; a
+        controller that does not hold it gets a new one."""
+        probe, result, errors = await self._async_learn_mode()
+        if probe is None:
+            return result, errors
+        if probe.auth is not (AuthMode.NONE if token is None else AuthMode.TOKEN):
+            return self.async_abort(reason="different_auth_mode"), {}
+        if probe.common is not None:
+            return await self._async_finish(probe.common), {}
         client = self._new_client(self._host, self._port, token)
         try:
             document = await client.get_common(expected_id=self._expected_id)
@@ -384,10 +458,6 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self._async_finish(document), {}
 
 
-def _record_mac(hass: HomeAssistant, entry_id: str, device_id: str, mac: tuple[str, str]) -> None:
-    """Add the MAC address a DHCP discovery saw at a configured controller's
-    address to its device, so Home Assistant follows it to a new address."""
-    registry = dr.async_get(hass)
-    device = registry.async_get_device_by_identifier((DOMAIN, device_id), entry_id)
-    if device is not None and mac not in device.connections:
-        registry.async_update_device(device.id, merge_connections={mac})
+def _entry_mode(entry: ConfigEntry) -> AuthMode:
+    """The authentication mode an entry was set up in: with a token or not."""
+    return AuthMode.TOKEN if entry.data.get(CONF_TOKEN) else AuthMode.NONE

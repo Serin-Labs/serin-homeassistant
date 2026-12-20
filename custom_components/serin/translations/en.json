@@ -4,6 +4,7 @@
       "already_configured": "This controller is already set up.",
       "already_in_progress": "The setup of this controller is already in progress.",
       "cannot_connect": "Could not connect to the controller.",
+      "different_auth_mode": "The device at this address does not use the same sign-in setting as this controller. Check the address.",
       "host_not_recognized": "The controller did not accept this address. Enter its IP address or its serin-xxxx.local name.",
       "no_ipv4_address": "The controller announced no IPv4 address. Enter its IP address by hand.",
       "not_serin_device": "This device is not a Serin controller.",
@@ -223,13 +224,17 @@
       "message": "The controller's firmware is too old for this integration."
     },
     "wrong_device": {
-      "message": "A different controller answers at the configured address."
+      "message": "Another device answers at the address of this controller."
     }
   },
   "issues": {
     "unsupported_version": {
       "description": "The firmware of the Serin controller {name} does not serve the version of the Serin connection for integrations that Home Assistant needs. Home Assistant cannot use the controller until its firmware is updated.\n\n1. Open the controller's web page.\n2. In **Settings**, open **Updates** and install the newest firmware.\n3. Wait until the controller has restarted.\n\nHome Assistant then connects again on its own, and this repair goes away.",
       "title": "The firmware of {name} is too old"
+    },
+    "wrong_device": {
+      "title": "Another device answers at the address of {name}",
+      "description": "Home Assistant reached another device at the address it has for the Serin controller {name}, so it does not use that address. The controller probably has a new IP address.\n\n1. Find the controller's current IP address in your router, or on the controller's web page.\n2. Go to **Settings** > **Devices & services** and select **Serin**.\n3. On the controller's entry, select **Reconfigure** and enter the address.\n\nWhen Home Assistant discovers the controller at its new address, it does this by itself, and this repair goes away."
     }
   }
 }

@@ -164,6 +164,12 @@ again.
 - If the controller has a new IP address, Home Assistant usually finds it
   by itself. If it does not, select **Reconfigure** on the controller's
   entry and enter the new address.
+- Home Assistant changes the address of an entry by itself only when the
+  device at the new address uses the same sign-in setting (password or no
+  password) as the controller. Otherwise, use **Reconfigure**.
+- If a repair says that another device answers at the controller's address,
+  Home Assistant stops using that address until it finds the controller
+  again. Select **Reconfigure** and enter the controller's current address.
 - If Home Assistant asks you to sign in again, the controller does not
   accept Home Assistant's token any more. This occurs when the controller's
   password is changed or the token is deleted. Go to **Settings** >

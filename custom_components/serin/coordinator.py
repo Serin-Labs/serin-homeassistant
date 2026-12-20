@@ -30,7 +30,7 @@ from aioserin import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import (
@@ -57,6 +57,9 @@ def zone_subject(zone_id: str) -> str:
 
 
 ISSUE_DEFS = frozenset(d.value for d in IssueDef)
+
+#: The repair issues this integration raises (translations: "issues").
+ISSUE_KEYS = ("unsupported_version", "wrong_device")
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,9 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self._seen_readings: set[tuple[int, str]] = set()
         self._ready = False
         self._remove_listener: CALLBACK_TYPE | None = None
+        #: The stream stopped because another device answers at the entry's
+        #: address; set up again when discovery finds the controller.
+        self.other_device = False
 
     # ----- setup and shutdown ------------------------------------------------
 
@@ -102,19 +108,26 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err
         except SerinVersionError as err:
-            self._raise_version_issue()
+            self._raise_issue("unsupported_version")
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="unsupported_version"
             ) from err
         except SerinIdentityMismatchError as err:
-            raise UpdateFailed(translation_domain=DOMAIN, translation_key="wrong_device") from err
+            # Another device answers at this address. Setup stops here, so the
+            # token is not sent there again; discovery or Reconfigure brings
+            # the controller's new address (4.4).
+            self._raise_issue("wrong_device")
+            raise ConfigEntryError(
+                translation_domain=DOMAIN, translation_key="wrong_device"
+            ) from err
         except SerinConnectionError as err:
             raise UpdateFailedUnreachable(
                 translation_domain=DOMAIN, translation_key="cannot_connect"
             ) from err
         except SerinError as err:
             raise UpdateFailed(translation_domain=DOMAIN, translation_key="cannot_connect") from err
-        ir.async_delete_issue(self.hass, DOMAIN, self._version_issue_id)
+        for key in ISSUE_KEYS:
+            ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(key))
 
         self._remove_listener = self.controller.add_listener(self._on_event)
         await self.controller.start()
@@ -124,6 +137,12 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             await self.async_stop()
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
+        except SerinIdentityMismatchError as err:
+            await self.async_stop()
+            self._raise_issue("wrong_device")
+            raise ConfigEntryError(
+                translation_domain=DOMAIN, translation_key="wrong_device"
             ) from err
         except (TimeoutError, SerinError) as err:
             await self.async_stop()
@@ -300,9 +319,21 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         if isinstance(error, SerinAuthError):
             self.config_entry.async_start_reauth(self.hass)
             return
-        # A version below the minimum, or another controller at this address:
-        # set up again, which raises the repair issue or waits for discovery
-        # to bring the right address.
+        if isinstance(error, SerinIdentityMismatchError):
+            # Another device answers at this address. The stream stays
+            # stopped and the entities unavailable, so the token is not sent
+            # there again; discovery or Reconfigure brings the controller's
+            # new address and sets the entry up again.
+            LOGGER.warning(
+                "Another device answers at the address of %s; it stays unavailable "
+                "until the controller's address is found",
+                self.name,
+            )
+            self.other_device = True
+            self._raise_issue("wrong_device")
+            return
+        # A version below the minimum: set up again, which raises the repair
+        # issue.
         self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
 
     # ----- the device registry -------------------------------------------------
@@ -361,19 +392,18 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
 
     # ----- repair issues -------------------------------------------------------
 
-    @property
-    def _version_issue_id(self) -> str:
-        return f"unsupported_version_{self.config_entry.entry_id}"
+    def _issue_id(self, key: str) -> str:
+        return f"{key}_{self.config_entry.entry_id}"
 
-    def _raise_version_issue(self) -> None:
+    def _raise_issue(self, key: str) -> None:
         ir.async_create_issue(
             self.hass,
             DOMAIN,
-            self._version_issue_id,
+            self._issue_id(key),
             is_fixable=False,
             is_persistent=False,
             severity=ir.IssueSeverity.ERROR,
-            translation_key="unsupported_version",
+            translation_key=key,
             translation_placeholders={"name": self.config_entry.title},
         )
 

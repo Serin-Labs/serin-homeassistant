@@ -1,5 +1,6 @@
 """Tests of setup, unload, removal and the stream's life."""
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -47,7 +48,7 @@ async def test_setup_and_unload(hass: HomeAssistant, hub_entry: MockConfigEntry)
     ("error", "state"),
     [
         (SerinAuthenticationError("401"), ConfigEntryState.SETUP_ERROR),
-        (SerinIdentityMismatchError(HUB_ID, "02c0ffee00ff"), ConfigEntryState.SETUP_RETRY),
+        (SerinIdentityMismatchError(HUB_ID, "02c0ffee00ff"), ConfigEntryState.SETUP_ERROR),
         (SerinConnectionError("down"), ConfigEntryState.SETUP_RETRY),
         (SerinError("odd"), ConfigEntryState.SETUP_RETRY),
     ],
@@ -266,6 +267,46 @@ async def test_fatal_stop_reloads(hass: HomeAssistant, hub_entry: MockConfigEntr
         coordinator._on_event(Event(EventType.STOPPED, error=SerinVersionError(0, 1)))
         coordinator._on_event(Event(EventType.STOPPED))
     reload.assert_called_once_with(hub_entry.entry_id)
+
+
+async def test_other_device_at_address_stops(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """Another device answers at the entry's address while it runs: the
+    stream stops, the entities go unavailable, a repair issue shows, and the
+    token is not sent there again."""
+    await setup_entry(hass, hub_entry)
+    coordinator = hub_entry.runtime_data
+    entity = "binary_sensor.example_house_unit_bus"
+    assert hass.states.get(entity).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        hub.controller.device["device_id"] = "02c0ffee00ff"
+        hub.controller.bump_crev()
+        hub.controller.publish_boundary("heartbeat")
+        await wait_for(lambda: not coordinator.last_update_success)
+        await wait_for(lambda: hass.states.get(entity).state == STATE_UNAVAILABLE)  # type: ignore[union-attr]
+        requests = hub.server.stats.requests
+        await asyncio.sleep(0.5)
+        await hass.async_block_till_done()
+    assert hub.server.stats.requests == requests
+    reload.assert_not_called()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"wrong_device_{hub_entry.entry_id}")
+    assert hub_entry.state is ConfigEntryState.LOADED
+    assert coordinator.other_device
+
+
+async def test_other_device_during_setup(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
+    """The stream finds another device at the address while it starts: the
+    entry is not set up and the repair issue shows."""
+    with patch(
+        "aioserin.SerinController.wait_ready",
+        side_effect=SerinIdentityMismatchError(HUB_ID, "02c0ffee00ff"),
+    ):
+        assert not await hass.config_entries.async_setup(hub_entry.entry_id)
+        await hass.async_block_till_done()
+    assert hub_entry.state is ConfigEntryState.SETUP_ERROR
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"wrong_device_{hub_entry.entry_id}")
 
 
 async def test_new_unit_adds_devices(

@@ -22,7 +22,12 @@ from aioserin import (
     token_name_for,
 )
 from custom_components.serin.const import DOMAIN
-from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER, SOURCE_ZEROCONF
+from homeassistant.config_entries import (
+    SOURCE_DHCP,
+    SOURCE_USER,
+    SOURCE_ZEROCONF,
+    ConfigEntryState,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -353,9 +358,10 @@ async def test_zeroconf_no_ipv4(hass: HomeAssistant, hub: RunningMock) -> None:
 async def test_zeroconf_updates_known_host(
     hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
 ) -> None:
-    """Discovery of a known controller at a new address updates the entry."""
+    """Discovery of a known controller at a new address updates the entry's
+    host; the port in the record is not taken."""
     hass.config_entries.async_update_entry(
-        hub_entry, data={**hub_entry.data, CONF_HOST: "192.0.2.1", CONF_PORT: 80}
+        hub_entry, data={**hub_entry.data, CONF_HOST: "192.0.2.1", CONF_PORT: 81}
     )
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info(hub)
@@ -363,7 +369,58 @@ async def test_zeroconf_updates_known_host(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert hub_entry.data[CONF_HOST] == hub.host
-    assert hub_entry.data[CONF_PORT] == hub.port
+    assert hub_entry.data[CONF_PORT] == 81
+
+
+async def _assert_record_keeps_entry(
+    hass: HomeAssistant, entry: MockConfigEntry, info: ZeroconfServiceInfo
+) -> None:
+    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: "192.0.2.1"})
+    before = dict(entry.data)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_ZEROCONF}, data=info
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert dict(entry.data) == before
+    reload.assert_not_called()
+
+
+async def test_zeroconf_mode_none_keeps_token_entry(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A record in mode none does not move an entry that holds a token."""
+    await _assert_record_keeps_entry(hass, hub_entry, zeroconf_info(hub, auth="none"))
+
+
+async def test_zeroconf_mode_token_keeps_mode_none_entry(
+    hass: HomeAssistant, single: RunningMock, single_entry: MockConfigEntry
+) -> None:
+    """A record in mode token does not move an entry in mode none."""
+    await _assert_record_keeps_entry(hass, single_entry, zeroconf_info(single, auth="token"))
+
+
+async def test_zeroconf_known_host_reloads_entry_not_set_up(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """An entry waiting to be set up again is set up when its controller is
+    found, at a new address or at its own."""
+    hass.config_entries.async_update_entry(
+        hub_entry, data={**hub_entry.data, CONF_HOST: "192.0.2.1"}
+    )
+    hub_entry.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info(hub)
+        )
+        assert hub_entry.data[CONF_HOST] == hub.host
+        reload.assert_called_once_with(hub_entry.entry_id)
+        reload.reset_mock()
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info(hub)
+        )
+        reload.assert_called_once_with(hub_entry.entry_id)
 
 
 async def test_zeroconf_other_controller_at_address(hass: HomeAssistant, hub: RunningMock) -> None:
@@ -434,6 +491,68 @@ async def test_dhcp_mode_none_known(
     assert single_entry.data[CONF_HOST] == single.host
 
 
+async def test_dhcp_mode_none_does_not_move_token_entry(
+    hass: HomeAssistant, single: RunningMock
+) -> None:
+    """A device in mode none that names an entry holding a token does not
+    take that entry's address."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=SINGLE_ID,
+        data={CONF_HOST: "192.0.2.1", CONF_PORT: single.port, CONF_TOKEN: "kept"},
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(single)
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == {CONF_HOST: "192.0.2.1", CONF_PORT: single.port, CONF_TOKEN: "kept"}
+
+
+async def test_user_mode_none_does_not_retarget_token_entry(
+    hass: HomeAssistant, single: RunningMock
+) -> None:
+    """The user's address answers in mode none as a controller whose entry
+    holds a token: the entry keeps its address and token."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=SINGLE_ID,
+        data={CONF_HOST: "192.0.2.1", CONF_PORT: single.port, CONF_TOKEN: "kept"},
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}, data={CONF_HOST: single.host}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "192.0.2.1"
+    assert entry.data[CONF_TOKEN] == "kept"
+
+
+async def test_user_token_does_not_retarget_mode_none_entry(
+    hass: HomeAssistant, hub: RunningMock
+) -> None:
+    """A token minted for a controller whose entry is in mode none is revoked,
+    and the entry is not changed."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=HUB_ID, data={CONF_HOST: "192.0.2.1", CONF_PORT: hub.port}
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}, data={CONF_HOST: hub.host}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: HUB_PASSWORD}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == {CONF_HOST: "192.0.2.1", CONF_PORT: hub.port}
+    assert await token_names(hass, hub) == set()
+
+
 @pytest.mark.parametrize(
     ("error", "reason"),
     [
@@ -478,14 +597,115 @@ async def test_dhcp_records_mac_then_follows_it(
     )
     assert result["reason"] == "already_configured"
 
-    moved = DhcpServiceInfo(ip="192.0.2.7", hostname="serin-c0f1", macaddress=MAC.replace(":", ""))
-    with patch("homeassistant.config_entries.ConfigEntries.async_schedule_reload"):
+    # The entry's address goes stale; the MAC address shows up at the
+    # controller's address, where the probe finds mode token, as the entry's.
+    hass.config_entries.async_update_entry(
+        hub_entry, data={**hub_entry.data, CONF_HOST: "192.0.2.7"}
+    )
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
         result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": SOURCE_DHCP}, data=moved
+            DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    assert hub_entry.data[CONF_HOST] == hub.host
+    reload.assert_called_once_with(hub_entry.entry_id)
+
+
+async def test_controller_back_at_address_sets_up_again(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """An entry stopped for another device at its address is set up again
+    when discovery finds the controller there."""
+    await setup_entry(hass, hub_entry)
+    hub_entry.runtime_data.other_device = True
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_ZEROCONF}, data=zeroconf_info(hub)
+        )
+        reload.assert_called_once_with(hub_entry.entry_id)
+        reload.reset_mock()
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
+        )
+        reload.assert_called_once_with(hub_entry.entry_id)
+
+
+async def test_dhcp_mac_not_recorded_for_another_device(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """The entry's own client finds another device at the entry's address:
+    the MAC address is not recorded."""
+    await setup_entry(hass, hub_entry)
+    with patch.object(
+        hub_entry.runtime_data.client,
+        "get_common",
+        side_effect=SerinIdentityMismatchError(HUB_ID, "02c0ffee00ff"),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
+        )
+    assert result["reason"] == "already_configured"
+    device = device_registry.async_get_device_by_identifier((DOMAIN, HUB_ID), hub_entry.entry_id)
+    assert device is not None
+    assert (dr.CONNECTION_NETWORK_MAC, MAC) not in device.connections
+
+
+async def test_dhcp_mac_match_other_mode_does_not_move(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    single: RunningMock,
+    hub_entry: MockConfigEntry,
+) -> None:
+    """A token entry's MAC address at an address where the device uses mode
+    none does not move the entry."""
+    await setup_entry(hass, hub_entry)
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
+    )
+    hass.config_entries.async_update_entry(
+        hub_entry, data={**hub_entry.data, CONF_HOST: "192.0.2.7"}
+    )
+    # The hub's MAC address at the single controller's address (mode none).
+    with (
+        patch("custom_components.serin.config_flow.DEFAULT_PORT", single.port),
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_DHCP},
+            data=dhcp_info(single),
+        )
+    assert result["reason"] == "already_configured"
     assert hub_entry.data[CONF_HOST] == "192.0.2.7"
+    reload.assert_not_called()
+
+
+async def test_dhcp_mac_match_mode_none_other_controller(
+    hass: HomeAssistant, make_mock: MockFactory
+) -> None:
+    """A mode-none entry's MAC address at an address where a mode-none
+    device names another controller: the entry stays."""
+    other = await make_mock("single")
+    other.controller.device["device_id"] = "02c0ffee00ff"
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=SINGLE_ID, data={CONF_HOST: "192.0.2.1", CONF_PORT: other.port}
+    )
+    entry.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, SINGLE_ID)},
+        connections={(dr.CONNECTION_NETWORK_MAC, MAC)},
+    )
+    with patch("custom_components.serin.config_flow.DEFAULT_PORT", other.port):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(other)
+        )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "192.0.2.1"
 
 
 async def test_dhcp_mac_not_recorded_while_not_loaded(
@@ -597,8 +817,8 @@ async def test_reconfigure_mode_none(
 async def test_reconfigure_mode_none_other_controller(
     hass: HomeAssistant, hub: RunningMock, single: RunningMock, single_entry: MockConfigEntry
 ) -> None:
-    """The single entry pointed at the hub, which needs a token: the token
-    the flow mints there is revoked."""
+    """The single entry pointed at the hub, which uses a token: the flow
+    stops before it asks for a password, and no token is minted."""
     hass.config_entries.async_update_entry(
         single_entry, data={**single_entry.data, CONF_PORT: hub.port}
     )
@@ -606,13 +826,28 @@ async def test_reconfigure_mode_none_other_controller(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_HOST: hub.host}
     )
-    assert result["step_id"] == "auth"
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_PASSWORD: HUB_PASSWORD}
-    )
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "wrong_device"
+    assert result["reason"] == "different_auth_mode"
     assert set(hub.server.auth.tokens) == set()
+
+
+async def test_reconfigure_token_entry_to_mode_none(
+    hass: HomeAssistant, single: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A token entry pointed at a device in mode none: the token is not sent
+    there and the entry is not changed."""
+    before = dict(hub_entry.data)
+    hass.config_entries.async_update_entry(hub_entry, data={**before, CONF_PORT: single.port})
+    result = await hub_entry.start_reconfigure_flow(hass)
+    with patch(f"{CLIENT}.get_common") as get_common:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: single.host}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "different_auth_mode"
+    get_common.assert_not_called()
+    assert hub_entry.data[CONF_TOKEN] == before[CONF_TOKEN]
+    assert hub_entry.data[CONF_HOST] == before[CONF_HOST]
 
 
 async def test_reconfigure_mode_none_wrong_device(
@@ -681,6 +916,19 @@ async def test_reconfigure_errors(
         result["flow_id"], {CONF_HOST: hub.host}
     )
     assert result["reason"] == "reconfigure_successful"
+
+
+async def test_reconfigure_probe_error(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """Nothing answers at the new address: the form shows the error."""
+    result = await hub_entry.start_reconfigure_flow(hass)
+    with patch(f"{CLIENT}.probe", side_effect=SerinConnectionError("down")):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: hub.host}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
 
 
 async def test_reconfigure_wrong_device_after_new_token(
