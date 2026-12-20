@@ -109,7 +109,10 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
-    # The Home Assistant Marketplace's validation of the repository.
+    # The Home Assistant Marketplace's validation of the repository. The
+    # HACS action validates only public repositories, so it is skipped while
+    # this one is private and runs once it is public.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main

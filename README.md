@@ -63,7 +63,8 @@ pytest -c tests/components/pytest.ini --rootdir . tests/components \
 These are the steps of `.github/workflows/ci.yml`, which runs them on every
 pull request and every push to `main`; it also runs the integration's tests
 on the oldest Home Assistant release `hacs.json` names, and Home Assistant's
-own validation (hassfest) and the Marketplace's. `pytest` includes a run
+own validation (hassfest) and, once the repository is public, the
+Marketplace's (the HACS action refuses private repositories). `pytest` includes a run
 of the conformance suite against four mocks (the two fixtures, each in mode
 `token` and mode `none`), with the command check on.
 
