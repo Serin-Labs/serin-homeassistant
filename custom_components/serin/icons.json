@@ -1,0 +1,88 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "bus_down": {
+        "default": "mdi:lan-check",
+        "state": {
+          "on": "mdi:lan-disconnect"
+        }
+      },
+      "fault": {
+        "default": "mdi:alert-circle-check-outline",
+        "state": {
+          "on": "mdi:alert-circle"
+        }
+      },
+      "filter": {
+        "default": "mdi:air-filter",
+        "state": {
+          "on": "mdi:air-filter-remove"
+        }
+      },
+      "running": {
+        "default": "mdi:hvac-off",
+        "state": {
+          "on": "mdi:hvac"
+        }
+      },
+      "unit_fault_recorded": {
+        "default": "mdi:alert-circle-check-outline",
+        "state": {
+          "on": "mdi:alert-circle"
+        }
+      },
+      "unit_unreachable": {
+        "default": "mdi:lan-connect",
+        "state": {
+          "on": "mdi:lan-disconnect"
+        }
+      }
+    },
+    "button": {
+      "filter_reset": {
+        "default": "mdi:air-filter"
+      }
+    },
+    "climate": {
+      "zone": {
+        "state_attributes": {
+          "fan_mode": {
+            "default": "mdi:fan",
+            "state": {
+              "auto": "mdi:fan-auto",
+              "high": "mdi:fan-speed-3",
+              "low": "mdi:fan-speed-1",
+              "mid_high": "mdi:fan-speed-2",
+              "mid_low": "mdi:fan-speed-1",
+              "quiet": "mdi:fan-minus"
+            }
+          },
+          "swing_horizontal_mode": {
+            "default": "mdi:arrow-left-right",
+            "state": {
+              "stopped": "mdi:arrow-collapse-horizontal",
+              "swing": "mdi:arrow-left-right-bold"
+            }
+          },
+          "swing_mode": {
+            "default": "mdi:arrow-up-down",
+            "state": {
+              "auto": "mdi:arrow-oscillating",
+              "swing": "mdi:arrow-up-down-bold"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "compressor_frequency": {
+        "default": "mdi:sine-wave"
+      }
+    },
+    "update": {
+      "firmware": {
+        "default": "mdi:package-up"
+      }
+    }
+  }
+}

@@ -1,0 +1,243 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This controller is already set up.",
+      "already_in_progress": "The setup of this controller is already in progress.",
+      "cannot_connect": "Could not connect to the controller.",
+      "different_auth_mode": "The device at this address does not use the same sign-in setting as this controller. Check the address.",
+      "host_not_recognized": "The controller did not accept this address. Enter its IP address or its serin-xxxx.local name.",
+      "no_ipv4_address": "The controller announced no IPv4 address. Enter its IP address by hand.",
+      "not_serin_device": "This device is not a Serin controller.",
+      "not_supported": "This Serin controller does not offer the connection for integrations.",
+      "reauth_successful": "The controller is connected again.",
+      "reconfigure_successful": "The controller's address is changed.",
+      "token_name_in_use": "The controller kept a token with Home Assistant's name. Delete the token on the controller's web page, then try again.",
+      "token_store_full": "The controller has no room for another token. Delete a token you do not use on the controller's web page, then try again.",
+      "unknown": "Unexpected error.",
+      "unsupported_version": "The controller's firmware is too old for this integration. Update the firmware from the controller's web page, then try again.",
+      "wrong_device": "A different controller answered at this address."
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the controller. Check the address and that the controller is on.",
+      "invalid_auth": "The password is not correct.",
+      "not_serin_device": "This address does not answer as a Serin controller.",
+      "rate_limited": "There were too many wrong passwords. Wait {seconds} seconds, then try again.",
+      "temporarily_unavailable": "The controller could not check the password now. Try again later.",
+      "unknown": "Unexpected error."
+    },
+    "flow_title": "{host}",
+    "step": {
+      "auth": {
+        "data": {
+          "password": "Password"
+        },
+        "data_description": {
+          "password": "Home Assistant uses the password one time to get its own token from the controller, and does not keep it."
+        },
+        "description": "The Serin controller at {host} has a password."
+      },
+      "discovery_confirm": {
+        "description": "Set up the Serin controller at {host}?"
+      },
+      "reauth_confirm": {
+        "description": "{name} does not accept Home Assistant's token. This occurs when the controller's password is set or changed, or when the token is deleted. Select **Submit** to get a new token.",
+        "title": "Connect again"
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the Serin controller."
+        },
+        "description": "Enter the new address of {name}."
+      },
+      "user": {
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the Serin controller, for example serin-3f2a.local."
+        }
+      }
+    }
+  },
+  "device": {
+    "indoor_unit": {
+      "name": "Indoor unit {addr}"
+    },
+    "outdoor_unit": {
+      "name": "Outdoor unit {addr}"
+    },
+    "zone": {
+      "name": "Zone {zone}"
+    },
+    "zone_unit": {
+      "name": "{zone} unit {addr}"
+    },
+    "zone_unit_unnamed": {
+      "name": "Zone {zone} unit {addr}"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "bus_down": {
+        "name": "Unit bus"
+      },
+      "fault": {
+        "name": "Fault",
+        "state_attributes": {
+          "fault_code": {
+            "name": "Fault code"
+          }
+        }
+      },
+      "filter": {
+        "name": "Filter"
+      },
+      "running": {
+        "name": "Running"
+      },
+      "unit_fault_recorded": {
+        "name": "Recorded fault",
+        "state_attributes": {
+          "fault_code": {
+            "name": "Fault code"
+          }
+        }
+      },
+      "unit_unreachable": {
+        "name": "Communication"
+      }
+    },
+    "button": {
+      "filter_reset": {
+        "name": "Reset filter sign"
+      }
+    },
+    "climate": {
+      "zone": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "high": "High",
+              "low": "Low",
+              "mid_high": "Medium high",
+              "mid_low": "Medium low",
+              "quiet": "Quiet"
+            }
+          },
+          "swing_horizontal_mode": {
+            "state": {
+              "center": "Center",
+              "far_left": "Far left",
+              "far_right": "Far right",
+              "left": "Left",
+              "right": "Right",
+              "split": "Split",
+              "stopped": "Stopped",
+              "swing": "Swing"
+            }
+          },
+          "swing_mode": {
+            "state": {
+              "auto": "Auto",
+              "pos1": "Position 1 (highest)",
+              "pos2": "Position 2",
+              "pos3": "Position 3",
+              "pos4": "Position 4",
+              "pos5": "Position 5 (lowest)",
+              "swing": "Swing"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "compressor_frequency": {
+        "name": "Compressor frequency"
+      },
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "room_temperature": {
+        "name": "Room temperature"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "The controller does not accept Home Assistant's token. Connect again from the integration's page."
+    },
+    "cannot_connect": {
+      "message": "Could not connect to the controller."
+    },
+    "command_busy": {
+      "message": "The controller is busy with another command. Try again."
+    },
+    "command_failed": {
+      "message": "The controller did not do the command."
+    },
+    "command_timeout": {
+      "message": "The controller did not report the result of the command in time."
+    },
+    "command_unconfirmed": {
+      "message": "The command was sent, but a unit did not confirm it."
+    },
+    "controller_restarting": {
+      "message": "The controller is restarting. Try again in a minute."
+    },
+    "invalid_value": {
+      "message": "The zone does not accept this value now."
+    },
+    "not_ready": {
+      "message": "The controller is not ready for commands yet. Try again shortly."
+    },
+    "not_sent_bad_arg": {
+      "message": "The zone cannot take this value."
+    },
+    "not_sent_fault": {
+      "message": "The controller could not send the command because of an internal fault. A retry does not help; restart the controller."
+    },
+    "not_sent_listen_only": {
+      "message": "The controller is set to listen only and does not send commands. Change this in the controller's settings."
+    },
+    "not_sent_outside_limit": {
+      "message": "The value is outside a limit set for this zone on the controller."
+    },
+    "not_sent_retry": {
+      "message": "The controller could not send the command now. Try again."
+    },
+    "not_sent_unsupported": {
+      "message": "No unit of this zone accepts this command."
+    },
+    "stream_down": {
+      "message": "The connection to the controller is lost."
+    },
+    "stream_failed": {
+      "message": "The controller did not send its state in time."
+    },
+    "unsupported_version": {
+      "message": "The controller's firmware is too old for this integration."
+    },
+    "wrong_device": {
+      "message": "Another device answers at the address of this controller."
+    }
+  },
+  "issues": {
+    "unsupported_version": {
+      "description": "The firmware of the Serin controller {name} does not serve the version of the Serin connection for integrations that Home Assistant needs. Home Assistant cannot use the controller until its firmware is updated.\n\n1. Open the controller's web page.\n2. In **Settings**, open **Updates** and install the newest firmware.\n3. Wait until the controller has restarted.\n\nHome Assistant then connects again on its own, and this repair goes away.",
+      "title": "The firmware of {name} is too old"
+    },
+    "wrong_device": {
+      "title": "Another device answers at the address of {name}",
+      "description": "Home Assistant reached another device at the address it has for the Serin controller {name}, so it does not use that address. The controller probably has a new IP address.\n\n1. Find the controller's current IP address in your router, or on the controller's web page.\n2. Go to **Settings** > **Devices & services** and select **Serin**.\n3. On the controller's entry, select **Reconfigure** and enter the address.\n\nWhen Home Assistant discovers the controller at its new address, it does this by itself, and this repair goes away."
+    }
+  }
+}

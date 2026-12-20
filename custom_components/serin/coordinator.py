@@ -1,0 +1,476 @@
+"""The coordinator: one controller's stream, kept attached by aioserin, turned
+into Home Assistant updates.
+
+The stream pushes every change; nothing is polled. Each stream message wakes
+only the entities of the unit, zone or controller it is about.
+"""
+
+import asyncio
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, override
+
+from aioserin import (
+    CommonDocument,
+    CondMessage,
+    DeviceMessage,
+    Event,
+    EventType,
+    IssueDef,
+    LiveState,
+    ObsMessage,
+    SerinAuthError,
+    SerinClient,
+    SerinConnectionError,
+    SerinController,
+    SerinError,
+    SerinIdentityMismatchError,
+    SerinVersionError,
+    UnitMessage,
+    ZoneMessage,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
+
+from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
+from .topology import Topology
+
+type SerinConfigEntry = ConfigEntry[SerinCoordinator]
+
+#: A listener's subject: the controller, one unit or one zone.
+CONTROLLER = "controller"
+
+
+def unit_subject(addr: int) -> str:
+    return f"unit:{addr}"
+
+
+def zone_subject(zone_id: str) -> str:
+    return f"zone:{zone_id}"
+
+
+ISSUE_DEFS = frozenset(d.value for d in IssueDef)
+
+#: The repair issues this integration raises (translations: "issues").
+ISSUE_KEYS = ("unsupported_version", "wrong_device")
+
+
+@dataclass(frozen=True, slots=True)
+class SerinData:
+    """What the entities read: the static read and the stream's live state."""
+
+    common: CommonDocument
+    state: LiveState
+    topology: Topology
+
+
+class SerinCoordinator(DataUpdateCoordinator[SerinData]):
+    """One controller, pushed by its stream."""
+
+    config_entry: SerinConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: SerinConfigEntry, client: SerinClient) -> None:
+        super().__init__(hass, LOGGER, config_entry=entry, name=entry.title, update_interval=None)
+        if TYPE_CHECKING:
+            assert entry.unique_id is not None
+        self.device_id: str = entry.unique_id
+        self.client = client
+        self.controller = SerinController(client, expected_id=self.device_id)
+        #: The device registry id of the controller device; units link to it.
+        self.controller_device: str | None = None
+        self._subject_listeners: dict[str, list[CALLBACK_TYPE]] = {}
+        self._entity_adders: list[CALLBACK_TYPE] = []
+        self._seen_readings: set[tuple[int, str]] = set()
+        self._ready = False
+        self._remove_listener: CALLBACK_TYPE | None = None
+        #: The stream stopped because another device answers at the entry's
+        #: address; set up again when discovery finds the controller.
+        self.other_device = False
+
+    # ----- setup and shutdown ------------------------------------------------
+
+    @override
+    async def _async_setup(self) -> None:
+        """One static read first, so an unreachable controller, a refused
+        token and an unsupported version each fail fast and clearly; then the
+        stream, until its replay and static read are in."""
+        try:
+            await self.client.get_common(expected_id=self.device_id)
+        except SerinAuthError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
+        except SerinVersionError as err:
+            self._raise_issue("unsupported_version")
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="unsupported_version"
+            ) from err
+        except SerinIdentityMismatchError as err:
+            # Another device answers at this address. Setup stops here, so the
+            # token is not sent there again; discovery or Reconfigure brings
+            # the controller's new address (4.4).
+            self._raise_issue("wrong_device")
+            raise ConfigEntryError(
+                translation_domain=DOMAIN, translation_key="wrong_device"
+            ) from err
+        except SerinConnectionError as err:
+            raise UpdateFailedUnreachable(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
+            ) from err
+        except SerinError as err:
+            raise UpdateFailed(translation_domain=DOMAIN, translation_key="cannot_connect") from err
+        for key in ISSUE_KEYS:
+            ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(key))
+
+        self._remove_listener = self.controller.add_listener(self._on_event)
+        await self.controller.start()
+        try:
+            await self.controller.wait_ready(timeout=READY_TIMEOUT)
+        except SerinAuthError as err:
+            await self.async_stop()
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
+        except SerinIdentityMismatchError as err:
+            await self.async_stop()
+            self._raise_issue("wrong_device")
+            raise ConfigEntryError(
+                translation_domain=DOMAIN, translation_key="wrong_device"
+            ) from err
+        except (TimeoutError, SerinError) as err:
+            await self.async_stop()
+            raise UpdateFailed(translation_domain=DOMAIN, translation_key="stream_failed") from err
+        self.data = self._snapshot()
+        self._ready = True
+
+    @override
+    async def _async_update_data(self) -> SerinData:
+        """The current data. The stream pushes every change, so this is only
+        asked at setup and by a manual update request."""
+        if not self.controller.available or self.controller.common is None:
+            raise UpdateFailedUnreachable(translation_domain=DOMAIN, translation_key="stream_down")
+        return self._snapshot()
+
+    def _snapshot(self) -> SerinData:
+        common = self.controller.common
+        if TYPE_CHECKING:
+            assert common is not None
+        return SerinData(common, self.controller.state, Topology.build(self.device_id, common))
+
+    async def async_stop(self) -> None:
+        """Close the stream and stop attaching again."""
+        self._ready = False
+        if self._remove_listener is not None:
+            self._remove_listener()
+            self._remove_listener = None
+        await self.controller.stop()
+
+    @override
+    async def async_shutdown(self) -> None:
+        await super().async_shutdown()
+        await self.async_stop()
+
+    # ----- listeners -----------------------------------------------------------
+
+    @callback
+    def async_add_subject_listener(self, subject: str, update: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Call ``update`` on each stream message about ``subject``."""
+        listeners = self._subject_listeners.setdefault(subject, [])
+        listeners.append(update)
+
+        @callback
+        def remove() -> None:
+            listeners.remove(update)
+
+        return remove
+
+    @callback
+    def async_add_entity_adder(self, adder: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Call ``adder`` whenever new entities may be due: a new static read,
+        a new replay, or a reading a unit had not sent before."""
+        self._entity_adders.append(adder)
+
+        @callback
+        def remove() -> None:
+            self._entity_adders.remove(adder)
+
+        return remove
+
+    @callback
+    def _notify(self, subject: str) -> None:
+        for update in list(self._subject_listeners.get(subject, ())):
+            update()
+
+    @callback
+    def _add_entities(self) -> None:
+        for adder in list(self._entity_adders):
+            adder()
+
+    # ----- the stream ----------------------------------------------------------
+
+    @callback
+    def _on_event(self, event: Event) -> None:
+        """Called by aioserin in the stream's reader; never blocks."""
+        if not self._ready:
+            return
+        match event.type:
+            case EventType.SYNCED:
+                self._track_readings()
+                self.data = self._snapshot()
+                self._set_available(True, None)
+                self.async_update_listeners()
+                self._add_entities()
+            case EventType.COMMON:
+                self._on_common()
+            case EventType.MESSAGE:
+                if event.message is not None:
+                    self._on_message(event.message)
+            case EventType.DISCONNECTED:
+                if self._set_available(False, event.error):
+                    self.async_update_listeners()
+            case EventType.STOPPED:
+                self._on_stopped(event.error)
+            case _:
+                pass
+
+    @callback
+    def _on_common(self) -> None:
+        new = self._snapshot()
+        if new.topology != self.data.topology:
+            # A unit or zone came, went or moved between devices: set up
+            # again, so every entity is on the right device (dynamic and
+            # stale devices).
+            LOGGER.debug("Devices of %s changed; reloading", self.name)
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+            return
+        self.data = new
+        self._update_registry()
+        self.async_update_listeners()
+        self._add_entities()
+
+    @callback
+    def _on_message(self, message: object) -> None:
+        match message:
+            case ObsMessage(unit=addr, key=key) if message.known:
+                self._notify(unit_subject(addr))
+                for zone_id in self._zones_showing(addr):
+                    self._notify(zone_subject(zone_id))
+                if (addr, key) not in self._seen_readings:
+                    self._seen_readings.add((addr, key))
+                    self._add_entities()
+            case UnitMessage(addr=addr):
+                self._notify(unit_subject(addr))
+                for zone in self.data.common.zones.values():
+                    if addr in zone.member_addrs:
+                        self._notify(zone_subject(zone.id))
+            case ZoneMessage(id=zone_id):
+                self._notify(zone_subject(zone_id))
+            case CondMessage(def_=definition, subject=subject) if definition in ISSUE_DEFS:
+                self._notify(CONTROLLER if subject == 0 else unit_subject(subject))
+            case DeviceMessage():
+                self._update_registry()
+                self._notify(CONTROLLER)
+            case _:
+                pass
+
+    def _zones_showing(self, addr: int) -> list[str]:
+        """The zones whose readings come from this unit now (8.2)."""
+        state = self.data.state
+        found = []
+        for zone_id, zone in state.zones.items():
+            if zone.shown == addr or (zone.shown == 0 and zone.lead == addr):
+                found.append(zone_id)
+        return found
+
+    def _track_readings(self) -> None:
+        self._seen_readings = {
+            (addr, key)
+            for addr, readings in self.controller.state.readings.items()
+            for key in readings
+        }
+
+    @callback
+    def _set_available(self, available: bool, error: BaseException | None) -> bool:
+        """Log once when the stream is lost and once when it is back. ``True``
+        when the availability changed."""
+        if available == self.last_update_success:
+            return False
+        self.last_update_success = available
+        if available:
+            LOGGER.info("The connection to %s is back", self.name)
+        else:
+            LOGGER.info("The connection to %s is lost: %s", self.name, error)
+        return True
+
+    @callback
+    def _on_stopped(self, error: BaseException | None) -> None:
+        """The library stops only when asked or when reconnecting cannot help."""
+        if error is None or not self._ready:
+            return
+        if self._set_available(False, error):
+            self.async_update_listeners()
+        if isinstance(error, SerinAuthError):
+            self.config_entry.async_start_reauth(self.hass)
+            return
+        if isinstance(error, SerinIdentityMismatchError):
+            # Another device answers at this address. The stream stays
+            # stopped and the entities unavailable, so the token is not sent
+            # there again; discovery or Reconfigure brings the controller's
+            # new address and sets the entry up again.
+            LOGGER.warning(
+                "Another device answers at the address of %s; it stays unavailable "
+                "until the controller's address is found",
+                self.name,
+            )
+            self.other_device = True
+            self._raise_issue("wrong_device")
+            return
+        # A version below the minimum: set up again, which raises the repair
+        # issue.
+        self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+
+    # ----- the device registry -------------------------------------------------
+
+    @callback
+    def async_register_controller(self) -> None:
+        """Register the controller device before the units that link to it."""
+        common = self.data.common
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_or_create(
+            config_entry_id=self.config_entry.entry_id,
+            identifiers={(DOMAIN, self.device_id)},
+            manufacturer=MANUFACTURER,
+            model=common.device.model,
+            name=common.name,
+            sw_version=common.device.fw_version,
+            configuration_url=str(self.client.base_url.with_path("/")),
+        )
+        self.controller_device = device.id
+
+    @callback
+    def _update_registry(self) -> None:
+        """Carry new names and a new firmware version into the device
+        registry, which entities fill only when they are first added."""
+        if TYPE_CHECKING:
+            assert self.controller_device is not None
+        common = self.data.common
+        registry = dr.async_get(self.hass)
+        fw_version = common.device.fw_version
+        if (device_message := self.data.state.device) is not None:
+            fw_version = device_message.fw_version
+        registry.async_update_device(
+            self.controller_device, name=common.name, sw_version=fw_version
+        )
+        for identifier in self.data.topology.identifiers:
+            if identifier == self.data.topology.controller:
+                continue
+            # The owner's name, or the translated one while the zone or unit
+            # has none (an unnamed zone's name is the empty string).
+            registry.async_get_or_create_from_info(
+                config_entry_id=self.config_entry.entry_id,
+                device_info=self.device_info(identifier),
+            )
+
+    def device_info(self, identifier: str) -> DeviceInfo:
+        """A device by its identifier (topology): the controller, a zone, or a
+        unit."""
+        topology = self.data.topology
+        common = self.data.common
+        if identifier == topology.controller:
+            return DeviceInfo(identifiers={(DOMAIN, identifier)})
+        info: dict[str, Any] = {
+            "identifiers": {(DOMAIN, identifier)},
+            "via_device_id": self.controller_device,
+        }
+        zone_id = next((z for z, i in topology.zones.items() if i == identifier), None)
+        if zone_id is not None:
+            zone = common.zones[zone_id]
+            if len(zone.members) == 1 and (unit := common.unit(zone.lead)) is not None:
+                info["model"] = unit.model
+            info.update(_name(zone.name, "zone", {"zone": zone_number(zone.id)}))
+            return DeviceInfo(**info)
+        addr = next(a for a, i in topology.units.items() if i == identifier)
+        unit = common.units[addr]
+        info["model"] = unit.model
+        home = common.zone(unit.zone_id) if unit.zone_id is not None else None
+        if unit.is_outdoor:
+            info.update(_name(unit.name or "", "outdoor_unit", {"addr": str(addr)}))
+        elif home is not None and home.name:
+            info.update(_name("", "zone_unit", {"zone": home.name, "addr": str(addr)}))
+        elif home is not None:
+            placeholders = {"zone": zone_number(home.id), "addr": str(addr)}
+            info.update(_name("", "zone_unit_unnamed", placeholders))
+        else:
+            info.update(_name("", "indoor_unit", {"addr": str(addr)}))
+        return DeviceInfo(**info)
+
+    @callback
+    def async_remove_stale_devices(self) -> None:
+        """Remove devices the controller no longer has (stale devices)."""
+        wanted = {(DOMAIN, identifier) for identifier in self.data.topology.identifiers}
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(registry, self.config_entry.entry_id):
+            if not device.identifiers & wanted:
+                LOGGER.debug("Removing stale device %s", device.name)
+                registry.async_update_device(
+                    device.id, remove_config_entry_id=self.config_entry.entry_id
+                )
+
+    # ----- repair issues -------------------------------------------------------
+
+    def _issue_id(self, key: str) -> str:
+        return f"{key}_{self.config_entry.entry_id}"
+
+    def _raise_issue(self, key: str) -> None:
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._issue_id(key),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=key,
+            translation_placeholders={"name": self.config_entry.title},
+        )
+
+    # ----- waiting for the stream ----------------------------------------------
+
+    async def async_wait_zone_mode(self, zone_id: str, mode: str, timeout: float) -> None:
+        """Wait until the zone's mode reading shows ``mode``, at most ``timeout``."""
+        follows = asyncio.Event()
+
+        @callback
+        def check() -> None:
+            word = self.controller.state.zone_mode(zone_id)
+            if word is not None and (word == mode or word.startswith(f"{mode}_")):
+                follows.set()
+
+        remove = self.async_add_subject_listener(zone_subject(zone_id), check)
+        check()
+        try:
+            async with asyncio.timeout(timeout):
+                await follows.wait()
+        except TimeoutError:
+            LOGGER.debug("Zone %s did not report mode %s in time", zone_id, mode)
+        finally:
+            remove()
+
+
+def zone_number(zone_id: str) -> str:
+    """``z4`` to ``4``, for a zone the owner has not named."""
+    return zone_id[1:] if zone_id[:1] == "z" and zone_id[1:].isdigit() else zone_id
+
+
+def _name(name: str, key: str, placeholders: dict[str, str]) -> dict[str, Any]:
+    """A device's name: the owner's, or a translated one."""
+    if name:
+        return {"name": name}
+    return {"translation_key": key, "translation_placeholders": placeholders}

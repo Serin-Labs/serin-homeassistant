@@ -1,0 +1,184 @@
+# Serin integration for Home Assistant
+
+The Serin integration connects Home Assistant to a Serin heat pump
+controller on your local network. You can see and control each zone of
+your heat pump system, see the readings of each indoor and outdoor unit,
+and get a notification when a unit has a problem.
+
+The integration speaks to the controller through the Serin Common API.
+It does not use the cloud. The controller sends each change to Home
+Assistant when it occurs, so Home Assistant does not poll it.
+
+## Supported devices
+
+- Serin controllers whose firmware serves the Common API, version 1. The
+  controller's web page shows the firmware version. If the firmware is too
+  old, Home Assistant shows a repair that tells you to update it.
+- All Serin firmware variants that serve the Common API: controllers with
+  many zones and controllers with one unit.
+
+## Installation
+
+1. Install the integration through the Home Assistant Marketplace (HACS),
+   or copy the folder `custom_components/serin` into the `custom_components`
+   folder of your Home Assistant configuration.
+2. Restart Home Assistant.
+3. Home Assistant finds Serin controllers on your network by itself. Go to
+   **Settings** > **Devices & services**. If the controller shows as
+   **Discovered**, select **Add**. If it does not show, select
+   **Add integration**, search for **Serin**, and enter the address of the
+   controller.
+4. If the controller has a password, enter it. Home Assistant uses the
+   password one time to get a token of its own from the controller. Home
+   Assistant does not keep the password.
+
+### Installation parameters
+
+| Parameter | Description |
+|---|---|
+| Host | The IP address of the controller, or its host name, for example `serin-3f2a.local`. |
+| Password | Only when the controller has a password. The password of the controller's web page. |
+
+The integration has no options.
+
+## Removal
+
+1. Go to **Settings** > **Devices & services** and select **Serin**.
+2. Open the menu of the controller's entry and select **Delete**.
+
+Home Assistant then deletes its token from the controller. If the
+controller is off or not on the network at that time, the token stays on
+the controller: delete it on the controller's web page.
+
+To remove the integration completely, remove it in HACS too, then restart
+Home Assistant.
+
+## Devices and entities
+
+| Device | Entities |
+|---|---|
+| The controller | Firmware update (shows the installed and the offered version), **Unit bus** problem |
+| Each zone | Climate entity |
+| Each indoor unit | Room temperature, **Filter**, **Fault**, **Running** (disabled by default), **Reset filter sign** button, **Communication** and **Recorded fault** problems |
+| Each outdoor unit | Outdoor temperature, compressor frequency, **Fault**, **Communication** and **Recorded fault** problems |
+
+A zone with one indoor unit is one device that holds the climate entity
+and the unit's entities. A zone with more than one unit is a device for the
+climate entity, and each of its units is a device of its own. A controller
+with one unit is one device.
+
+A unit shows only the readings it sends. Power and energy sensors show for
+units that send them.
+
+### Supported functions
+
+The climate entity of a zone can:
+
+- Turn the zone on and off.
+- Set the mode: cool, heat, dry, fan only and heat/cool (the controller
+  changes between heating and cooling by itself).
+- Set the target temperature, with the range and step of the current mode.
+  In heat/cool mode, a unit with two setpoints shows a target range.
+- Set the fan speed, the vane position or swing, and the horizontal vane
+  position or swing, when the zone's units have them.
+
+The options in each list are the options that the zone's units accept. The
+controller's web page sets which modes and positions a zone shows.
+
+The **Reset filter sign** button is available while the unit reports a
+current filter sign. Select it after you clean the filter.
+
+The firmware update entity only shows if an update is available. To
+install an update, use the controller's web page.
+
+## Data updates
+
+The controller sends each change to Home Assistant through one connection
+that stays open. A change in the controller shows in Home Assistant in
+less than one second. If the connection stops, the entities become
+unavailable, and Home Assistant connects again by itself: first after
+1 second, then after longer times, to a maximum of 60 seconds.
+
+A unit that the controller cannot reach makes its entities unavailable.
+Its **Communication** problem entity stays available and shows the
+problem.
+
+## Examples and use cases
+
+- Show all zones on a dashboard with the thermostat card.
+- Turn all zones off when the last person leaves home.
+- Set the bedrooms to a lower temperature at night with a schedule.
+- Send a notification when a **Recorded fault** or **Filter** entity turns
+  on. The **Recorded fault** entity has the fault code as the attribute
+  `fault_code`.
+
+```yaml
+automation:
+  - alias: "Heat pump fault"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.living_room_unit_1_recorded_fault
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            Living room unit 1 recorded fault
+            {{ state_attr('binary_sensor.living_room_unit_1_recorded_fault', 'fault_code') }}
+```
+
+## Known limitations
+
+- The integration does not install firmware updates. Use the controller's
+  web page.
+- The integration does not change the controller's settings, zones or
+  names. Use the controller's web page.
+- If the controller also publishes to Home Assistant through MQTT, each
+  zone shows two times. Turn off MQTT discovery on the controller, or
+  disable the MQTT entities.
+- Home Assistant sends one command at a time to a controller.
+
+## Troubleshooting
+
+### The controller is not discovered
+
+- Make sure that Home Assistant and the controller are on the same network
+  and that your network lets mDNS (multicast DNS) through.
+- Add the controller by hand with its IP address. The controller's web page
+  and your router show the IP address.
+
+### "The password is not correct"
+
+Enter the password of the controller's web page. After too many wrong
+passwords, the controller stops all sign-ins for a short time. Wait for the
+time that Home Assistant shows, then try again.
+
+### "The controller has no room for another token"
+
+Delete a token that you do not use on the controller's web page, then try
+again.
+
+### The entities are unavailable
+
+- Make sure that the controller is on and on the network.
+- If the controller has a new IP address, Home Assistant usually finds it
+  by itself. If it does not, select **Reconfigure** on the controller's
+  entry and enter the new address.
+- Home Assistant changes the address of an entry by itself only when the
+  device at the new address uses the same sign-in setting (password or no
+  password) as the controller. Otherwise, use **Reconfigure**.
+- If a repair says that another device answers at the controller's address,
+  Home Assistant stops using that address until it finds the controller
+  again. Select **Reconfigure** and enter the controller's current address.
+- If Home Assistant asks you to sign in again, the controller does not
+  accept Home Assistant's token any more. This occurs when the controller's
+  password is changed or the token is deleted. Go to **Settings** >
+  **Devices & services**, select **Reconfigure** on the Serin entry, and
+  enter the password.
+
+### Diagnostics
+
+On the controller's entry, open the menu and select **Download
+diagnostics**. The file does not include the token, the address or the
+names of the controller and its zones. Attach the file when you report a
+problem.

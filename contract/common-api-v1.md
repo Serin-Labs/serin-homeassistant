@@ -294,6 +294,14 @@ controller. It never stores the password.
 **Settled here (S4).** Step 4 is sent even when step 3 failed, whenever
 step 1 or 2 opened a session.
 
+**A token on a controller the client cannot use.** In mode `token`, the
+static read needs a credential, so a client learns `common.version` only
+after it minted a token. A client that minted a token in step 3 and then
+reads `common.version` `0`, or a version below the lowest it needs
+(section 3), revokes that token (5.4) before it stops, and tells the user
+to update the controller's firmware. It does not keep the token for a later
+attempt: the next setup mints again (R4).
+
 ### 5.3 Reauthentication
 
 The steps of 5.2 again. A client starts them when a request answers `401`
@@ -399,8 +407,9 @@ stream shows a `crev` other than the document's (section 7.6).
 | `zones` | array | req | one zone object per zone (7.4) |
 
 `common.version` `0` means the controller serves a draft: some members of
-version 1 are not served yet. A client does not set up with it (section 3).
-serin-multi sends `0` until it serves every member of version 1.
+version 1 are not served yet. A client does not set up with it (section 3),
+and revokes a token it minted to read it (5.2). serin-multi sends `0` until
+it serves every member of version 1.
 
 `common.crev` is **settled here (S7)**: the design put `crev` only on the
 stream, which leaves a client unable to tell whether the document it read is
@@ -972,6 +981,39 @@ is a command that put none (`not_sent` with no frame). **Settled here
 - The controller sends outcomes of commands from every client, such as
   its own web page. A client ignores request ids it did not send.
 
+### 9.10 Reconnecting
+
+A client keeps one stream attached while it is set up. When the stream
+ends, it stops or attaches again, fresh (9.1), as below. This section
+states what the client library `aioserin` does.
+
+| The stream ended with | The client |
+|---|---|
+| `4002`, or a `401` on the handshake | stops and reauthenticates (5.3) |
+| `4003` | stops: a setup error (5.1) |
+| a static read whose `common.version` is below the client's lowest, or whose `device.device_id` is not the one the client set up (4.4) | stops and tells the user |
+| `1008` or `1009` | attaches again as below; the close is a client bug, and repeats |
+| `1013` | attaches again as below, waiting at least 5 seconds |
+| `1001`, `1006`, `1011`, `1012`, `4000`, `4001`, no `boundary` for 75 seconds (S18), a malformed message, or no TCP connection | attaches again as below |
+| the client's own close after an outcome it could not read (10.6) | attaches again at once |
+
+**Waiting.** The first attempt after a loss waits 1 second. Each attempt
+that fails doubles the wait, to at most 60 seconds. Each wait is
+multiplied by a random factor between 0.8 and 1.2, so clients that lost a
+controller together do not return together. An attach that reaches
+`replay_end` sets the wait back to 1 second.
+
+**State while detached.** The client treats every entity of the controller
+as unavailable from the end of the stream to the next `replay_end`, and the
+replay then replaces everything it held (9.4): a reading the replay does
+not carry is gone. A command that is running when the stream ends reads
+its outcome by id (10.7, 10.8) and, while its 25 seconds last (10.6),
+waits for the next `replay_end` for the outcome.
+
+The client reads `GET /api/v1/common` again after each `replay_end`, and
+whenever a `boundary`, `zone` or `unit` message carries a `crev` other than
+the document's (7.6).
+
 ## 10. Commands
 
 ### 10.1 The route
@@ -1376,3 +1418,19 @@ reachability rule) were closed by the unit route as serin-multi built it
 | # | Section | Note |
 |---|---|---|
 | N1 | 9.5, 11.1 | `bus` on `boundary` is a hint. The library takes availability from the `bus_down` issue, not from `bus` |
+
+**Readings of the contract the Home Assistant integration relies on.** How
+`aioserin` reads points the text leaves to a client; the integration
+depends on each:
+
+| # | Section | Reading |
+|---|---|---|
+| N2 | 4.1 | TXT keys are compared without case, and `api` is not read: a record is offered when `vendor` is `serin`, `common` is at least the lowest version the client needs, `id` is 12 lowercase hex characters and `auth` is `token` or `none` |
+| N3 | 5.2 | A `401` to the password `POST` is a wrong password whatever its `type`; the client shows it and makes no second attempt until the user submits again |
+| N4 | 5.3, 9.2 | A `401` on any route or close `4002` starts reauthentication; a `403` `insufficient-scope` or close `4003` does too, because a new token carries the scopes the client asks for |
+| N5 | 7.6, 9.10 | The library reads the static read again after every `replay_end`. The integration builds its devices from the units and zones of each read, and sets itself up again only when that set of devices changes, not on every new `crev` |
+| N6 | 8.2 | A zone's readings are those of its `shown` unit. The zone's mode, while no member is reachable, is the lead unit's last `mode`; `auto_heat` and `auto_cool` are `auto` |
+| N7 | 7.5, 8 | A word outside a constraint's `enum`, or outside the Common API's words for its kind, is shown as unknown, never sent |
+| N8 | 7.5.4, 10.8 | The filter reset is offered while the unit's element is listed and available and its `filter_sign` reading is `current` and `valid`, lit or clear |
+| N9 | 8.1, 11.1 | A unit's entities follow its `reach` (`reachable` only); its issue entities follow only the controller's stream, so an unreachable unit's issues stay visible |
+| N10 | 10.6 | `409 stale-request-id` gets one new request id and one retry; a lost transport answer to a `POST` is sent once more with the same request id, which the controller does not admit twice (10.2) |
