@@ -75,6 +75,16 @@ def expand(raw: JSON) -> JSON:
         else:
             # None: the zone shows the constraints of the unit it shows (S32).
             zone["constraints"] = None
+    described: list[str] = [d["key"] for d in data.get("readings", [])]
+    if len(set(described)) != len(described):
+        raise FixtureError("a key is described twice")
+    for unit in units:
+        keys = [r["key"] for r in unit.get("readings", [])]
+        if len(set(keys)) != len(keys):
+            raise FixtureError(f"unit {unit['addr']} lists a key twice")
+        if missing := set(keys) - set(described):
+            # 7.7: every key on a unit is described at the top.
+            raise FixtureError(f"unit {unit['addr']} lists undescribed keys {sorted(missing)}")
     addrs = {u["addr"] for u in units}
     for issue in data.get("issues", []):
         if issue["def"] != "bus_down" and issue["subject"] not in addrs:

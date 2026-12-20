@@ -41,6 +41,10 @@ background thread for synchronous callers.
   the bytes of `GET /api/v1/common`; a constraint change, an update offer,
   a unit's first filter sign, or a zone that shows another unit (S32) does,
   and moves `crev`, which the at-once boundary carries.
+- Described readings (contract 7.7) from a fixture's `readings` members:
+  the descriptions at the top of the static read, each unit's keys with
+  `polled`, and their values as ordinary `obs` messages. A fixture with
+  none (the one-unit fixture) sends no `readings` member.
 - The stream: replay in contract order, then changes, then a heartbeat every
   `heartbeat_s`; `n` from 1 with no gap; closes `1008`, `1013`, `4002`,
   `4003`.
@@ -69,7 +73,8 @@ background thread for synchronous callers.
 ## Test hooks
 
 `POST /_mock/<hook>` with a JSON body. They are the mock's own and no
-controller serves them. All answer `200`.
+controller serves them. All answer `200`, except `400` for a unit or key the
+mock does not hold.
 
 | Hook | Body | Effect |
 |---|---|---|
@@ -82,6 +87,9 @@ controller serves them. All answer `200`.
 | `constraint` | `{"target": "zone", "id": "z4", "element": {...}}` | one constraint element replaced; `crev` moves; a boundary at once and no zone or unit message (contract 7.6) |
 | `update` | `{"available_version": "1.6.0"}` (none: current) | `device` message; `crev` moves; boundary |
 | `obs` | `{"unit": 1, "key": "intake_temp", "value": "22.0"}` | one reading changes |
+| `reading/polled` | `{"unit": 51, "key": "lev1", "polled": true}` | one described key's `polled` changes, as when a person changes detailed polling; `crev` moves; a boundary at once (contract 7.7) |
+| `reading/add` | `{"unit": 4, "key": "gas_pipe_temp", "polled": false, "description": {"name": ..., "kind": ..., "unit": ..., "quantity": ...}}` | the unit can carry one more described key; the description joins the top level unless the key is described there (then it may be left out); `crev` moves |
+| `reading/remove` | `{"unit": 4, "key": "gas_pipe_temp"}` | the key leaves the unit's list, and its description leaves when no unit carries it (rule 4); `crev` moves |
 | `unconfirm-next` | `{}` | the next command ends `unconfirmed` and changes nothing |
 | `stream/drop-refused` | `{"count": 1}` | the next `count` `refused` messages are not sent, as when the controller's refusal ring overflows (S23); the outcome stays readable by id |
 | `generation/roll` | `{}` | a new request-id generation now; the old one retires |

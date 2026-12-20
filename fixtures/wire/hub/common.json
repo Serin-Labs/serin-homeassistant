@@ -110,6 +110,24 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "intake_temp",
+          "polled": true
+        },
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -204,6 +222,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -300,6 +332,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -395,6 +441,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -489,6 +549,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -659,6 +733,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -753,6 +841,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -849,6 +951,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -943,6 +1059,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -1039,6 +1169,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -1133,6 +1277,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -1229,6 +1387,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -1323,6 +1495,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -1419,6 +1605,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -1513,6 +1713,20 @@
           "enum": [
             "confirmed"
           ]
+        }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
         }
       ]
     },
@@ -1609,6 +1823,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -1704,6 +1932,20 @@
             "confirmed"
           ]
         }
+      ],
+      "readings": [
+        {
+          "key": "pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "liquid_pipe_temp",
+          "polled": true
+        },
+        {
+          "key": "remote_temp",
+          "polled": false
+        }
       ]
     },
     {
@@ -1712,7 +1954,81 @@
       "cls": "O",
       "zone_id": null,
       "name": "North yard",
-      "constraints": []
+      "constraints": [],
+      "readings": [
+        {
+          "key": "compressor_hz",
+          "polled": true
+        },
+        {
+          "key": "discharge_temp",
+          "polled": true
+        },
+        {
+          "key": "outdoor_hex_temp",
+          "polled": true
+        },
+        {
+          "key": "superheat",
+          "polled": true
+        },
+        {
+          "key": "pressure_high",
+          "polled": true
+        },
+        {
+          "key": "pressure_low",
+          "polled": false
+        },
+        {
+          "key": "comp_current",
+          "polled": true
+        },
+        {
+          "key": "supply_voltage",
+          "polled": false
+        },
+        {
+          "key": "fan_hz",
+          "polled": true
+        },
+        {
+          "key": "lev1",
+          "polled": false
+        },
+        {
+          "key": "fan_step",
+          "polled": true
+        },
+        {
+          "key": "comp_hours",
+          "polled": true
+        },
+        {
+          "key": "valve_open",
+          "polled": true
+        },
+        {
+          "key": "comp_duty",
+          "polled": false
+        },
+        {
+          "key": "defrost",
+          "polled": true
+        },
+        {
+          "key": "oil_recovery",
+          "polled": true
+        },
+        {
+          "key": "op_stage",
+          "polled": true
+        },
+        {
+          "key": "model_code",
+          "polled": true
+        }
+      ]
     },
     {
       "addr": 52,
@@ -1720,7 +2036,29 @@
       "cls": "O",
       "zone_id": null,
       "name": "",
-      "constraints": []
+      "constraints": [],
+      "readings": [
+        {
+          "key": "discharge_temp",
+          "polled": true
+        },
+        {
+          "key": "pressure_high",
+          "polled": true
+        },
+        {
+          "key": "comp_current",
+          "polled": true
+        },
+        {
+          "key": "lev1",
+          "polled": false
+        },
+        {
+          "key": "defrost",
+          "polled": true
+        }
+      ]
     }
   ],
   "zones": [
@@ -2845,6 +3183,162 @@
           "enum": null
         }
       ]
+    }
+  ],
+  "readings": [
+    {
+      "key": "intake_temp",
+      "name": "Room temperature",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "room_temperature"
+    },
+    {
+      "key": "compressor_hz",
+      "name": "Compressor frequency",
+      "kind": "number",
+      "unit": "Hz",
+      "quantity": "frequency"
+    },
+    {
+      "key": "pipe_temp",
+      "name": "Pipe temperature",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "temperature"
+    },
+    {
+      "key": "liquid_pipe_temp",
+      "name": "Liquid pipe temperature",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "temperature"
+    },
+    {
+      "key": "remote_temp",
+      "name": "Remote sensor temperature",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "room_temperature"
+    },
+    {
+      "key": "discharge_temp",
+      "name": "Discharge temperature",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "temperature"
+    },
+    {
+      "key": "outdoor_hex_temp",
+      "name": "Heat exch. temp (outdoor)",
+      "kind": "number",
+      "unit": "\u00b0C",
+      "quantity": "temperature"
+    },
+    {
+      "key": "superheat",
+      "name": "Discharge superheat",
+      "kind": "number",
+      "unit": "K",
+      "quantity": "temperature_delta"
+    },
+    {
+      "key": "pressure_high",
+      "name": "High pressure",
+      "kind": "number",
+      "unit": "MPa",
+      "quantity": "pressure"
+    },
+    {
+      "key": "pressure_low",
+      "name": "Low pressure",
+      "kind": "number",
+      "unit": "MPa",
+      "quantity": "pressure"
+    },
+    {
+      "key": "comp_current",
+      "name": "Compressor current",
+      "kind": "number",
+      "unit": "A",
+      "quantity": "current"
+    },
+    {
+      "key": "supply_voltage",
+      "name": "Supply voltage",
+      "kind": "number",
+      "unit": "V",
+      "quantity": "voltage"
+    },
+    {
+      "key": "fan_hz",
+      "name": "Outdoor fan frequency",
+      "kind": "number",
+      "unit": "Hz",
+      "quantity": "frequency"
+    },
+    {
+      "key": "lev1",
+      "name": "LEV 1 opening",
+      "kind": "number",
+      "unit": "",
+      "quantity": "pulse"
+    },
+    {
+      "key": "fan_step",
+      "name": "Fan step",
+      "kind": "number",
+      "unit": "",
+      "quantity": "step"
+    },
+    {
+      "key": "comp_hours",
+      "name": "Compressor run hours",
+      "kind": "number",
+      "unit": "h",
+      "quantity": "number"
+    },
+    {
+      "key": "valve_open",
+      "name": "Bypass valve opening",
+      "kind": "number",
+      "unit": "%",
+      "quantity": "percent"
+    },
+    {
+      "key": "comp_duty",
+      "name": "Compressor duty",
+      "kind": "number",
+      "unit": "%",
+      "quantity": "duty_cycle"
+    },
+    {
+      "key": "defrost",
+      "name": "Defrost",
+      "kind": "onoff",
+      "unit": "",
+      "quantity": "boolean"
+    },
+    {
+      "key": "oil_recovery",
+      "name": "Oil recovery",
+      "kind": "onoff",
+      "unit": "",
+      "quantity": "boolean"
+    },
+    {
+      "key": "op_stage",
+      "name": "Operation stage",
+      "kind": "enum",
+      "unit": "",
+      "quantity": "text"
+    },
+    {
+      "key": "model_code",
+      "name": "Model code",
+      "kind": "text",
+      "unit": "",
+      "quantity": "text"
     }
   ]
 }
