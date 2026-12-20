@@ -1,14 +1,11 @@
 # aioserin
 
 The asynchronous Python client library for the Serin Common API, version 1
-([`contract/common-api-v1.md`](../../contract/common-api-v1.md)). It gives an
+(`contract/common-api-v1.md` in the repository `Serin-Labs/serin-homeassistant`). It gives an
 integration everything the contract offers and nothing device-specific
 beyond it. Typed (`py.typed`, strict mypy), fully async, built on `aiohttp`.
 
-Not published yet. When it is, each PyPI version matches a tag
-`aioserin-v<version>` of this repository, and the Home Assistant integration
-in `custom_components/serin/` reaches it only through an exact `==` pin in
-its `manifest.json`.
+Each PyPI version matches a tag `aioserin-v<version>` of that repository.
 
 ## Use
 
