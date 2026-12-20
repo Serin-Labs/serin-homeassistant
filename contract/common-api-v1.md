@@ -14,8 +14,8 @@ the schema is a bug.
 **Status:** version 1, draft. Points marked **Settled here** were left open
 by the design this document makes concrete and were decided while writing
 it; Appendix A lists them. Points marked **Owner ruling** were decided by the
-owner on 2026-12-19; Appendix C lists them. Appendix D lists the questions
-not ruled yet.
+owner on 2026-12-19 and later; Appendix C lists them. Appendix D lists the
+questions not ruled yet.
 
 ## Contents
 
@@ -48,6 +48,8 @@ not ruled yet.
 | Unit | One indoor or outdoor unit the controller reads. A unit has a bus address, `addr` (0 to 255), and an equipment identity, `equipment_id` |
 | Zone | One or more indoor units that the controller commands together. A zone has an identifier `z<N>` |
 | Reading | One current value of one field of one unit, such as room temperature. On the stream, an `obs` message |
+| Named reading | A reading whose key section 8 names. A client knows what it means |
+| Described reading | A reading whose key the controller describes in `GET /api/v1/common` (7.7): its name, kind, unit and quantity. A client learns it from the document |
 | Constraint | What a command of one kind may carry for one unit or zone: whether it is available, and its values or ranges |
 | Issue | A present or recently cleared condition: a definition applied to a subject |
 | Authentication mode | `token` or `none`. See section 5 |
@@ -362,9 +364,10 @@ this API does not hold.
 ## 7. The static read: `GET /api/v1/common`
 
 One document holding what does not change from second to second: the
-controller's identity and version, its units and zones, and their
-constraints. It carries no readings and no issues; the stream's replay
-carries those (section 9).
+controller's identity and version, its units and zones, their
+constraints, and optionally the readings its units can carry (7.7). It
+carries no reading values and no issues; the stream's replay carries
+those (section 9).
 
 **The document is a static view (S31).** A change in a reading never
 changes its bytes. Only a change of configuration does: a person's
@@ -405,6 +408,7 @@ stream shows a `crev` other than the document's (section 7.6).
 | `name` | string | req | the controller's name. **Settled here (S6):** never empty; a controller with no name set sends its default name |
 | `units` | array | req | one unit object per unit (7.3) |
 | `zones` | array | req | one zone object per zone (7.4) |
+| `readings` | array | opt | one description per described key (7.7) |
 
 `common.version` `0` means the controller serves a draft: some members of
 version 1 are not served yet. A client does not set up with it (section 3),
@@ -442,6 +446,7 @@ string when the state is `available` and `null` otherwise.
 | `zone_id` | string or null | req | the zone the unit belongs to; `null` for an outdoor unit or a unit in no zone |
 | `constraints` | array | req on `I`, opt otherwise | one constraint per command kind (7.5), and `filter_reset` where the unit has a filter sign |
 | `name` | string | opt | an outdoor unit's name set by the owner; `""` when not named |
+| `readings` | array | opt | the described keys this unit can carry, each with `polled` (7.7) |
 
 **Settled here (S8).**
 
@@ -665,12 +670,92 @@ message (section 9).
   that comes from the bus (a unit joins, a range is read) can take about
   5 s more.
 
+### 7.7 Described readings
+
+**Owner ruling (R9, 2026-12-20).** A controller may describe readings in
+this document, so a client can show every reading the firmware decodes
+without a list written into the client. The members are optional and
+belong to version 1 (section 2, additive): a client that does not know them
+ignores them, and a controller that does not send them has only the named
+readings of section 8.
+
+**`readings` at the top of the document:** one description for each key
+any unit of this controller can carry, each key once.
+
+```json
+"readings": [
+  {"key": "pipe_temp", "name": "Pipe temperature", "kind": "number", "unit": "°C", "quantity": "temperature"},
+  {"key": "lev1", "name": "LEV 1 opening", "kind": "number", "unit": "", "quantity": "pulse"},
+  {"key": "defrost", "name": "Defrost", "kind": "onoff", "unit": "", "quantity": "boolean"}
+]
+```
+
+| Member | Type | | Meaning |
+|---|---|---|---|
+| `key` | string | req | the reading's key, as in `obs` messages (9.7) |
+| `name` | string | req | the reading's name in English. A client uses it as the entity's name and does not translate it |
+| `kind` | string | req | `number`, `onoff`, `enum` or `text` |
+| `unit` | string | req | the unit of the value on the stream, such as `°C`, `MPa` or `A`; `""` when it has none |
+| `quantity` | string | req | what the value measures: one of the words below |
+
+`quantity` words: `room_temperature`, `temperature`, `temperature_delta`,
+`frequency`, `voltage`, `current`, `pressure`, `percent`, `pulse`, `step`,
+`number`, `boolean`, `text`. A client treats a word it does not know as
+`number` when `kind` is `number`, and as `text` otherwise.
+
+**`readings` on each unit object:** the described keys that unit can
+carry, each with `polled`.
+
+```json
+"readings": [{"key": "pipe_temp", "polled": true}, {"key": "lev1", "polled": false}]
+```
+
+| Member | Type | | Meaning |
+|---|---|---|---|
+| `key` | string | req | a key of the top-level `readings` |
+| `polled` | boolean | req | `true` when the controller reads this key from this unit as it is set up now; `false` for a key that only a poll group reads while that group is off |
+
+Rules:
+
+1. The lists come from what a unit's class and series can carry, not from
+   what has been observed, so a reading never changes the document (S31).
+   They change when the firmware changes, when a unit joins or leaves, and
+   when the person changes detailed polling; `crev` then moves (7.6).
+2. A controller lists no setting (`power`, `mode`, `target_temp`,
+   `target_temp_heat`, `target_temp_cool`, `fan`, `vane`, `hvane`). It may
+   list another named key (section 8); a client skips a key it has a named
+   entity for.
+3. Values travel as ordinary `obs` messages (9.7), as text (section 2). A
+   described reading with no value yet has no `obs` message; a client shows
+   it as unknown. A `number` value is decimal text (S1); an `onoff` value
+   is `on` or `off` in either case (S13); an `enum` or `text` value is text
+   of at most 31 characters. The document carries no precision and no list
+   of `enum` words.
+4. A key never changes meaning. A decode that was wrong gets a new key, and
+   the old key leaves the lists.
+5. Every key on a unit is described at the top. A unit with no `readings`
+   member, or `[]`, has no described readings.
+
+**How the Home Assistant integration shows them (informative).** One
+diagnostic entity for each described key of each unit: a binary sensor for
+`onoff`, a sensor otherwise; an `enum` or `text` reading is a text sensor.
+It is enabled when first seen with `polled` `true` and disabled otherwise.
+When `polled` later becomes `true`, the integration enables an entity it
+disabled itself; it never changes one the person enabled or disabled, and
+it does not disable an entity when `polled` becomes `false`. Its unique
+identity is the controller's `device_id`, the unit's `equipment_id` and
+the key. Appendix D, N11 and N12, say how the integration reads the
+members.
+
 ## 8. Readings
 
 A reading is one field of one unit, sent on the stream as an `obs` message
-(9.7). The Common API names the keys a client may turn into entities. A
-controller sends a key only for a unit that has it. Any other key is
-outside the Common API, and a client ignores it.
+(9.7). The Common API names the keys below, the named readings, and a
+client may turn them into entities. A controller sends a key only for a
+unit that has it. A controller may also describe other keys in
+`GET /api/v1/common` (7.7); a client turns those into entities from their
+description. Any other key is outside the Common API, and a client
+ignores it.
 
 | Key | On | Value | Meaning |
 |---|---|---|---|
@@ -891,7 +976,7 @@ One reading.
 |---|---|---|---|
 | `unit` | integer | req | the unit's address |
 | `equipment_id` | integer | req | the unit's equipment identity |
-| `key` | string | req | the reading's key (section 8) |
+| `key` | string | req | the reading's key: a named key (section 8) or a described key (7.7) |
 | `value` | string | req | the value as text (section 2); never `null` |
 | `age_us` | integer or null | req | its age when sent, from when the unit last reported it; `null` when not known |
 | `freshness` | string | req | `current`, `stale` or `unknown` |
@@ -1311,7 +1396,7 @@ into the design; the others stand as written here unless an owner ruling
 (Appendix C) changed them. S11 and S12 were rewritten after rulings R2 and
 R3; S29 and S30 were added then. S10 and S12 were rewritten, and S31 and
 S32 added, when the design made the static read a static view
-(2026-12-19).
+(2026-12-19). S33 was added on 2026-12-20 with owner ruling R9.
 
 | # | Section | Point |
 |---|---|---|
@@ -1347,6 +1432,7 @@ S32 added, when the design made the static read a static view
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
+| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; no setting is listed; values are ordinary `obs` messages; a key never changes meaning |
 
 ## Appendix B: problem types
 
@@ -1387,7 +1473,7 @@ route carries `WWW-Authenticate: Bearer` and its body is not read.
 ## Appendix C: owner rulings
 
 Decided by the owner on 2026-12-19, after the first draft of this text and
-the mock controller.
+the mock controller, except where a date is given.
 
 | # | Section | Ruling |
 |---|---|---|
@@ -1399,6 +1485,7 @@ the mock controller.
 | R6 | 7.5.1, 8 | Firmware stays as it is: on/off readings may come in either case, and a client compares them without case; a client never sends a setpoint in `fan`, and a controller's answer to one is not specified |
 | R7 | — | The repository's CI runs on every pull request and every push to `main` |
 | R8 | 2, 10.3 | The `setpoint_band` value is decimal text, `{"heat":"20.0","cool":"24.0"}`, so one number rule holds for every command value |
+| R9 | 7.7 | 2026-12-20. Users want every reading the firmware decodes, and the list changes as the firmware learns more units, so the controller describes its readings in the static read and the integration holds no list of them: one diagnostic entity per described key of each unit, enabled when first seen polled, and enabled later by the integration only when it disabled it itself |
 
 ## Appendix D: not ruled yet
 
@@ -1434,3 +1521,5 @@ depends on each:
 | N8 | 7.5.4, 10.8 | The filter reset is offered while the unit's element is listed and available and its `filter_sign` reading is `current` and `valid`, lit or clear |
 | N9 | 8.1, 11.1 | A unit's entities follow its `reach` (`reachable` only); its issue entities follow only the controller's stream, so an unreachable unit's issues stay visible |
 | N10 | 10.6 | `409 stale-request-id` gets one new request id and one retry; a lost transport answer to a `POST` is sent once more with the same request id, which the controller does not admit twice (10.2) |
+| N11 | 7.7 | A described reading is read leniently, element by element: an element that is not an object, or lacks a non-empty string `key` or `name`, or a string `kind`, is skipped; a second element with the same key is skipped; a unit's key with no description at the top is skipped; a `polled` that is not a boolean is `false`; a `kind` the client does not know is `text`. A malformed `readings` never fails the static read |
+| N12 | 7.7 | Home Assistant's pressure class has no MPa, so a `pressure` reading in `MPa` is shown in kPa (the value times 1000), as serin-multi's own MQTT discovery does; a unit the class does not accept leaves the entity without a device class. Display precision comes from `quantity`, as the document carries none |
