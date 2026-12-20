@@ -16,7 +16,6 @@ from .client import SerinClient, make_request_id, problem_slug, token_name_for
 from .const import (
     COMMON_API_VERSION,
     READING_KEYS,
-    SETTING_KEYS,
     SUBPROTOCOL,
     TOKEN_SCOPES,
     AuthMode,
@@ -112,7 +111,6 @@ __all__ = [
     "COMMON_API_VERSION",
     "DHCP_MATCHERS",
     "READING_KEYS",
-    "SETTING_KEYS",
     "SUBPROTOCOL",
     "TOKEN_SCOPES",
     "ZEROCONF_MATCHER",

@@ -11,7 +11,7 @@ from typing import Any
 import aiohttp
 
 from aioserin import (
-    SETTING_KEYS,
+    READING_KEYS,
     CommonDocument,
     DescribedReading,
     EventType,
@@ -35,7 +35,7 @@ def wire_common(name: str) -> dict[str, Any]:
 
 def test_hub_descriptions_and_unit_lists() -> None:
     common = CommonDocument.parse(wire_common("hub"))
-    assert len(common.readings) == 22
+    assert len(common.readings) == 28
     pressure = common.readings["pressure_high"]
     assert pressure == ReadingDescription(
         key="pressure_high",
@@ -58,13 +58,21 @@ def test_hub_descriptions_and_unit_lists() -> None:
     assert described[0] == DescribedReading(common.readings["compressor_hz"], polled=True)
     assert described[0].key == "compressor_hz"
     assert [d.key for d in common.described(1)] == [
+        "power",
+        "mode",
+        "target_temp",
+        "fan",
+        "vane",
+        "hvane",
         "intake_temp",
         "pipe_temp",
         "liquid_pipe_temp",
         "remote_temp",
     ]
     assert common.described(99) == ()
-    assert not SETTING_KEYS & set(common.readings)
+    # Named keys may be listed (7.7 rule 2), the command kinds' keys too.
+    assert {"power", "mode", "target_temp", "fan", "vane", "hvane"} <= set(common.readings)
+    assert READING_KEYS & set(common.readings) >= {"intake_temp", "compressor_hz", "power"}
 
 
 def test_a_controller_that_sends_none_has_none() -> None:

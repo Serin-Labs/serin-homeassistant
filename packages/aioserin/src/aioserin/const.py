@@ -198,20 +198,6 @@ class ReadingKey(StrEnum):
 
 READING_KEYS: Final = frozenset(k.value for k in ReadingKey)
 
-#: The settings among the reading keys; a controller describes none (7.7).
-SETTING_KEYS: Final = frozenset(
-    {
-        ReadingKey.POWER,
-        ReadingKey.MODE,
-        ReadingKey.TARGET_TEMP,
-        ReadingKey.TARGET_TEMP_HEAT,
-        ReadingKey.TARGET_TEMP_COOL,
-        ReadingKey.FAN,
-        ReadingKey.VANE,
-        ReadingKey.HVANE,
-    }
-)
-
 
 class ReadingKind(StrEnum):
     """A described reading's ``kind`` (contract 7.7)."""

@@ -56,7 +56,7 @@ async with aiohttp.ClientSession() as session:
 | `Event(type, message, error)`, `EventType` | `CONNECTED`, `SYNCED`, `MESSAGE`, `COMMON`, `DISCONNECTED`, `STOPPED` |
 | messages | `DeviceMessage`, `ZoneMessage`, `UnitMessage`, `ObsMessage` (`number`, `is_on`, `word`, `is_current`), `SeenMessage`, `CondMessage`, `BoundaryMessage`, `OutcomeMessage`, `UnknownMessage`; `parse_message()` |
 | `CommandResult` | `outcome`, `ns_reason`, `category`, `source` (`post`, `stream`, `readback`); `raise_for_outcome()` |
-| described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`), `DescribedReading`, `ReadingKind`, `Quantity`; `READING_KEYS` and `SETTING_KEYS` (contract 7.7) |
+| described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`), `DescribedReading`, `ReadingKind`, `Quantity`; `READING_KEYS`, the named keys a client skips in the described lists (contract 7.7 rule 2) |
 | helpers | `decimal_text`, `parse_decimal`, `problem_slug`, `make_request_id`, `token_name_for`, `not_sent_category` |
 
 ### Exceptions
