@@ -2,6 +2,7 @@
 entity per described key of each unit, made from the static read's lists,
 and the enable rule (rule 5)."""
 
+import json
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -10,7 +11,11 @@ import pytest
 from aioserin import DescribedReading, Quantity, ReadingDescription, ReadingKind
 from custom_components.serin.const import DOMAIN
 from custom_components.serin.readings import NAMED_KEYS, sensor_meta
-from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorStateClass,
+    async_rounded_state,
+)
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     STATE_OFF,
@@ -23,6 +28,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from serin_mock import RunningMock
@@ -374,6 +380,83 @@ async def test_a_controller_without_descriptions(
     assert not [e for e in entries if is_described(e)]
 
 
+def shown(hass: HomeAssistant, entity_registry: er.EntityRegistry, entity_id: str | None) -> str:
+    """The state as the frontend formats it: with the display precision the
+    registry hands the frontend (``dp`` of ``list_for_display``), else the
+    state text as it is. It must agree with Home Assistant's own rounding
+    (``states(..., rounded=True)``, the LLM API)."""
+    assert entity_id is not None
+    entry = entity_registry.async_get(entity_id)
+    state = hass.states.get(entity_id)
+    assert entry is not None
+    assert state is not None
+    assert entry.display_json_repr is not None
+    display = json.loads(entry.display_json_repr)
+    text = state.state if "dp" not in display else f"{float(state.state):.{display['dp']}f}"
+    assert text == async_rounded_state(hass, entity_id, state)
+    return text
+
+
+async def test_display_precision_in_us_units(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Every number reading shows a sensible number of decimals after Home
+    Assistant converts it to °F or psi. The state itself holds the
+    unrounded converted value (33.08, 104.427...): Home Assistant never
+    rounds a state, and the precision applies where the state is shown."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    for key in ("supply_voltage", "lev1", "comp_duty"):
+        await mock_hook(hub, "reading/polled", {"unit": 51, "key": key, "polled": True})
+    values = {
+        (51, "ambient_temp"): "0.6",  # the named outdoor temperature
+        (2, "intake_temp"): "21.3",  # the named room temperature
+        (2, "pipe_temp"): "1.9",
+        (51, "superheat"): "18.5",
+        (51, "pressure_high"): "0.72",
+        (51, "comp_current"): "7.42",
+        (51, "supply_voltage"): "231.4",
+        (51, "fan_hz"): "38.4",
+        (51, "valve_open"): "35.5",
+        (51, "lev1"): "480",
+        (51, "fan_step"): "6",
+        (51, "comp_hours"): "10342.25",
+        (51, "comp_duty"): "41.25",
+    }
+    for (unit, key), value in values.items():
+        await mock_hook(hub, "obs", {"unit": unit, "key": key, "value": value})
+    lev1 = entity_id_of(entity_registry, "u51", "lev1")
+    await wait_for(lambda: hass.states.get(lev1 or "") is not None)
+    duty = entity_id_of(entity_registry, "u51", "comp_duty")
+    await wait_for(lambda: state_of(hass, duty) == "41.25")
+    await wait_for(lambda: state_of(hass, lev1) == "480.0")
+
+    expected = {
+        ("u51", "ambient_temp"): ("33.08", "33.1", "°F"),
+        ("u2", "intake_temp"): ("70.34", "70.3", "°F"),
+        ("u2", "pipe_temp"): ("35.42", "35.4", "°F"),
+        ("u51", "superheat"): ("18.5", "18.5", "K"),
+        ("u51", "pressure_high"): ("104.427175606044", "104", "psi"),
+        ("u51", "comp_current"): ("7.42", "7.4", "A"),
+        ("u51", "supply_voltage"): ("231.4", "231", "V"),
+        ("u51", "fan_hz"): ("38.4", "38", "Hz"),
+        ("u51", "valve_open"): ("35.5", "36", "%"),
+        ("u51", "lev1"): ("480.0", "480", None),
+        ("u51", "fan_step"): ("6.0", "6", None),
+        # number, and a quantity word the integration does not know: as received
+        ("u51", "comp_hours"): ("10342.25", "10342.25", "h"),
+        ("u51", "comp_duty"): ("41.25", "41.25", "%"),
+    }
+    for (unit_key, key), (state, text, shown_unit) in expected.items():
+        entity_id = entity_id_of(entity_registry, unit_key, key)
+        assert state_of(hass, entity_id) == state, key
+        assert shown(hass, entity_registry, entity_id) == text, key
+        assert attributes_of(hass, entity_id).get("unit_of_measurement") == shown_unit, key
+
+
 def reading(
     quantity: Quantity, unit: str, kind: ReadingKind = ReadingKind.NUMBER
 ) -> DescribedReading:
@@ -394,9 +477,11 @@ def reading(
         (Quantity.CURRENT, "", (SensorDeviceClass.CURRENT, "A", True, 1, 1)),
         (Quantity.PRESSURE, "MPa", (SensorDeviceClass.PRESSURE, "kPa", True, 0, 1000)),
         (Quantity.PRESSURE, "bar", (SensorDeviceClass.PRESSURE, "bar", True, 2, 1)),
-        (Quantity.PRESSURE, "Pa", (SensorDeviceClass.PRESSURE, "Pa", True, None, 1)),
-        (Quantity.PRESSURE, "Torr", (None, "Torr", True, None, 1)),
-        (Quantity.PRESSURE, "", (None, None, True, None, 1)),
+        (Quantity.PRESSURE, "psi", (SensorDeviceClass.PRESSURE, "psi", True, 0, 1)),
+        (Quantity.PRESSURE, "Pa", (SensorDeviceClass.PRESSURE, "Pa", True, 0, 1)),
+        (Quantity.PRESSURE, "inHg", (SensorDeviceClass.PRESSURE, "inHg", True, 2, 1)),
+        (Quantity.PRESSURE, "Torr", (None, "Torr", True, 0, 1)),
+        (Quantity.PRESSURE, "", (None, None, True, 0, 1)),
         (Quantity.PERCENT, "", (None, "%", True, 0, 1)),
         (Quantity.PULSE, "", (None, None, False, 0, 1)),
         (Quantity.STEP, "step", (None, "step", False, 0, 1)),

@@ -122,11 +122,13 @@ QUANTITIES: Final[dict[Quantity, _QuantityMeta]] = {
     Quantity.STEP: _QuantityMeta(None, None, False, 0),
 }
 
-#: Display precision of a pressure, by the unit it is shown in.
+#: Display precision of a pressure, by the unit it is shown in; 0 for any
+#: other unit. Home Assistant adjusts it when it converts the value: from kPa
+#: with 0 decimals, psi has 0 too, finer than the controller's 0.01 MPa.
 PRESSURE_PRECISION: Final[dict[str, int]] = {
-    UnitOfPressure.KPA: 0,
     UnitOfPressure.BAR: 2,
-    UnitOfPressure.PSI: 0,
+    UnitOfPressure.ATM: 2,
+    UnitOfPressure.INHG: 2,
 }
 
 
@@ -149,7 +151,7 @@ def sensor_meta(reading: DescribedReading) -> SensorMeta:
         device_class = None
     precision = meta.precision
     if description.quantity is Quantity.PRESSURE:
-        precision = PRESSURE_PRECISION.get(unit or "")
+        precision = PRESSURE_PRECISION.get(unit or "", 0)
     return SensorMeta(
         device_class=device_class,
         unit=unit,
