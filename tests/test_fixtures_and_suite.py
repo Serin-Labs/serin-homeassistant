@@ -73,6 +73,22 @@ def test_hub_fixture_has_what_the_brief_asks_for() -> None:
     assert cooling_only
 
 
+def test_hub_fixture_describes_readings() -> None:
+    """7.7: polled and not, an unknown quantity word, every kind, and a unit
+    with none."""
+    hub = load_fixture("hub")
+    described = {d["key"]: d for d in hub["readings"]}
+    units = {u["addr"]: u for u in hub["units"]}
+    assert {d["kind"] for d in described.values()} == {"number", "onoff", "enum", "text"}
+    quantities = {d["quantity"] for d in described.values()}
+    assert "duty_cycle" in quantities  # a word a client does not know
+    polled = {r["polled"] for u in units.values() for r in u.get("readings", [])}
+    assert polled == {True, False}
+    assert "readings" not in units[6]
+    for unit in units.values():
+        assert {r["key"] for r in unit.get("readings", [])} <= set(described)
+
+
 def test_unit_model_is_optional() -> None:
     """The hub's firmware has no model names; the one-unit fixture has one."""
     hub, _, _ = wire("hub")
@@ -314,3 +330,42 @@ def test_suite_accepts_a_skipped_refusal(monkeypatch: pytest.MonkeyPatch) -> Non
         mock.stop()
     assert result.returncode == 0, result.stdout[-3000:]
     assert "1 passed" in result.stdout, result.stdout[-3000:]
+
+
+def test_checks_find_described_reading_breaks() -> None:
+    """7.7: a key on a unit described at the top, each key once, a known
+    kind, no setting; described values of kind number and onoff."""
+    common, replay, _ = wire("hub")
+    broken = copy.deepcopy(common)
+    readings = broken["readings"]
+    units = broken["units"]
+    assert isinstance(readings, list)
+    assert isinstance(units, list)
+    readings.append(dict(readings[0]))  # intake_temp twice
+    readings.append({"key": "fan", "name": "Fan", "kind": "enum", "unit": "", "quantity": "text"})
+    readings[2]["kind"] = "gauge"
+    readings.append({"key": "x", "name": "", "kind": "text", "unit": "", "quantity": "text"})
+    north = next(u for u in units if u["addr"] == 51)
+    north["readings"].append({"key": "undescribed", "polled": True})
+    north["readings"].append({"key": "lev1", "polled": True})
+    north["readings"].append({"key": "fan", "polled": "yes"})
+    findings = check_common(broken)
+    assert "common/readings/intake_temp: described twice (7.7: each key once)" in findings
+    assert any(f.startswith("common/readings/fan: a setting is described") for f in findings)
+    assert any(f.startswith("common/readings/pipe_temp: kind 'gauge'") for f in findings)
+    assert "common/readings/24/name: '' should be non-empty" in findings
+    assert any("lists 'undescribed', which the top-level readings do not" in f for f in findings)
+    assert "common/units/51/readings: lists 'lev1' twice (7.7: each key once)" in findings
+    assert "common/units/51/readings: lists the setting 'fan' (7.7 rule 2)" in findings
+    assert any(f.endswith("polled: 'yes' is not of type 'boolean'") for f in findings)
+
+    values = copy.deepcopy(replay)
+    for message in values:
+        if message.get("t") == "obs" and message.get("unit") == 51:
+            if message["key"] == "discharge_temp":
+                message["value"] = "71,5"
+            if message["key"] == "defrost":
+                message["value"] = "maybe"
+    found = check_capture(values, len(values) - 1, common)
+    assert "stream obs unit 51 discharge_temp: value '71,5' is not decimal text" in found
+    assert "stream obs unit 51 defrost: value 'maybe' is not on or off" in found
