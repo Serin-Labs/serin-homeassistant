@@ -3,6 +3,10 @@
 # also runs the tests on the oldest release hacs.json names
 # (.github/workflows/ci.yml). Raise them on purpose, in their own commit.
 pytest-homeassistant==2026.12.3
+# Home Assistant's own pin (homeassistant/package_constraints.txt). Left
+# open, pip takes the newest, and habluetooth 10 has no recover_adapter,
+# which pytest-homeassistant patches in every test.
+habluetooth==7.2.1
 coverage==7.18.0
 mypy==2.5.0
 pytest-cov==7.1.0
