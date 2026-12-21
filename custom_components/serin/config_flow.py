@@ -98,6 +98,9 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         #: Controllers the user step found on the network, by identifier;
         #: ``None`` until it has looked.
         self._found: dict[str, FoundController] | None = None
+        #: How a discovered or picked controller is known on its card: the
+        #: name it announces or reports; its address when it gives none.
+        self._name: str | None = None
 
     def _new_client(self, host: str, port: int, token: str | None = None) -> SerinClient:
         self._client = SerinClient(async_get_clientsession(self.hass), host, port=port, token=token)
@@ -150,9 +153,11 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._expected_id = None
                 return await self.async_step_user()
             picked = self._found[choice]
+            self._name = picked.name
             result = await self._async_found(picked.device_id, picked.auth_mode, picked.host)
             if result is not None:
                 return result
+            self._set_flow_title()
             result, errors = await self._async_probe()
             if result is not None:
                 return result
@@ -224,6 +229,7 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         if address is None:
             return self.async_abort(reason="no_ipv4_address")
+        self._name = discovery_info.name.removesuffix(f".{discovery_info.type}") or None
         result = await self._async_found(record.id, record.auth_mode, str(address))
         if result is not None:
             return result
@@ -274,6 +280,7 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             # Mode none: the probe already names the controller (4.3).
             device_id = probe.common.device.device_id
             self._expected_id = device_id
+            self._name = probe.common.name
             await self.async_set_unique_id(device_id)
             if (known := self._entry_of(device_id)) is not None:
                 return self._async_update_known(known, AuthMode.NONE)
@@ -347,7 +354,7 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """The user confirms a discovered controller."""
-        self.context["title_placeholders"] = {"host": self._host}
+        self._set_flow_title()
         errors: dict[str, str] = {}
         if user_input is not None:
             result, errors = await self._async_probe()
@@ -358,6 +365,12 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"host": self._host},
             errors=errors,
         )
+
+    def _set_flow_title(self) -> None:
+        """The placeholders of the card title (``flow_title``, ``{name}``) of
+        a discovered or picked controller. ``host`` stays beside it: the DHCP
+        step reads it to keep one flow per address in mode token."""
+        self.context["title_placeholders"] = {"name": self._name or self._host, "host": self._host}
 
     # ----- the token -----------------------------------------------------------------
 
@@ -488,6 +501,8 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """The user types the controller's new address."""
         entry = self._get_reconfigure_entry()
+        # The card title names the entry, as Home Assistant does for reauth.
+        self.context["title_placeholders"] = {"name": entry.title}
         errors: dict[str, str] = {}
         if user_input is not None:
             self._host = user_input[CONF_HOST].strip()
