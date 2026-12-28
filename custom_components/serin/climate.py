@@ -1,9 +1,10 @@
 """One climate entity per zone."""
 
 from decimal import ROUND_HALF_UP, Decimal
+from math import ceil, floor, isfinite
 from typing import Any, override
 
-from aioserin import CommandValue, Kind, ReadingKey, SerinValidationError, Zone, decimal_text
+from aioserin import CommandValue, Kind, Range, ReadingKey, SerinValidationError, Zone, decimal_text
 from homeassistant.components.climate import (
     ATTR_HVAC_MODE,
     ATTR_TARGET_TEMP_HIGH,
@@ -55,13 +56,18 @@ async def async_setup_entry(
     )
 
 
-def _on_grid(value: float, step: float) -> str:
+def _on_grid(value: float, step: float, limits: Range | None = None) -> str:
     """A temperature as decimal text on the setpoint grid. Home Assistant
     converts a Fahrenheit value to Celsius, which rarely falls on the grid."""
-    if step not in (0.5, 1.0):
-        raise SerinValidationError("the zone has no usable setpoint step")
+    # Drop conversion noise at exact bounds and ties before testing the range.
+    value = round(value, 10)
     grid = Decimal(str(step))
-    steps = (Decimal(str(value)) / grid).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    steps = int((Decimal(str(value)) / grid).to_integral_value(rounding=ROUND_HALF_UP))
+    if limits is not None:
+        if value not in limits:
+            raise SerinValidationError("temperature outside the effective range")
+        # Owner limits may be half degrees on whole-degree equipment (ADR 0104).
+        steps = max(ceil(limits.min / step), min(steps, floor(limits.max / step)))
     return format((steps * grid).normalize(), "f")
 
 
@@ -74,8 +80,11 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
 
     def __init__(self, coordinator: SerinCoordinator, zone: Zone) -> None:
         super().__init__(coordinator, zone)
-        self._step = 0.5
         self._update_attrs()
+
+    @property
+    def _fahrenheit(self) -> bool:
+        return self.coordinator.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
 
     @callback
     @override
@@ -118,6 +127,7 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
         self._attr_min_temp, self._attr_max_temp = DEFAULT_MIN_TEMP, DEFAULT_MAX_TEMP
         setpoint = constraints.setpoint if constraints.offered(Kind.SETPOINT) else None
         band = constraints.setpoint_band if constraints.offered(Kind.SETPOINT_BAND) else None
+        step = None
         if (
             band is not None
             and band.heat is not None
@@ -127,13 +137,14 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
             # In auto with two setpoints, the target is the band (7.5.2).
             features |= ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
             self._attr_min_temp, self._attr_max_temp = band.heat.min, band.cool.max
-            self._step = band.step
+            step = band.step
         elif setpoint is not None and (limits := setpoint.range_for(mode_word)) is not None:
             # No setpoint in fan, nor in a mode whose range is not known (R6).
             features |= ClimateEntityFeature.TARGET_TEMPERATURE
             self._attr_min_temp, self._attr_max_temp = limits.min, limits.max
-            self._step = setpoint.step
-        self._attr_target_temperature_step = self._step
+            step = setpoint.step
+        # HA converts temperatures but uses this step in display units as-is.
+        self._attr_target_temperature_step = step * 2 if step and self._fahrenheit else step
 
         for kind, feature, options_attr, value_attr in (
             (Kind.FAN, ClimateEntityFeature.FAN_MODE, "_attr_fan_modes", "_attr_fan_mode"),
@@ -183,7 +194,14 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs: Any) -> None:
         await self._async_set_temperature(kwargs)
 
-    def _target_command(self, kwargs: dict[str, Any]) -> tuple[Kind, CommandValue]:
+    def _target_value(self, value: float, step: float, limits: Range | None) -> str:
+        if step not in (0.5, 1.0) or not isfinite(value):
+            raise SerinValidationError("invalid temperature or setpoint step")
+        return decimal_text(_on_grid(value, step, limits) if self._fahrenheit else value)
+
+    def _target_command(
+        self, kwargs: dict[str, Any], mode: str | None
+    ) -> tuple[Kind, CommandValue]:
         """Normalize once, using the requested target's own grid (7.5)."""
         constraints = self.coordinator.data.common.zones[self.zone_id].constraints
         if ATTR_TARGET_TEMP_LOW in kwargs or ATTR_TARGET_TEMP_HIGH in kwargs:
@@ -197,13 +215,15 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
             ):
                 raise SerinValidationError("invalid setpoint band")
             return Kind.SETPOINT_BAND, {
-                "heat": decimal_text(_on_grid(kwargs[ATTR_TARGET_TEMP_LOW], band.step)),
-                "cool": decimal_text(_on_grid(kwargs[ATTR_TARGET_TEMP_HIGH], band.step)),
+                "heat": self._target_value(kwargs[ATTR_TARGET_TEMP_LOW], band.step, band.heat),
+                "cool": self._target_value(kwargs[ATTR_TARGET_TEMP_HIGH], band.step, band.cool),
             }
         setpoint = constraints.setpoint
         if setpoint is None or ATTR_TEMPERATURE not in kwargs:
             raise SerinValidationError("missing setpoint")
-        return Kind.SETPOINT, decimal_text(_on_grid(kwargs[ATTR_TEMPERATURE], setpoint.step))
+        return Kind.SETPOINT, self._target_value(
+            kwargs[ATTR_TEMPERATURE], setpoint.step, setpoint.range_for(mode)
+        )
 
     @serin_command
     async def _async_set_temperature(self, kwargs: dict[str, Any]) -> None:
@@ -212,15 +232,17 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
         if hvac_mode == HVACMode.OFF or (hvac_mode is not None and len(kwargs) == 1):
             await self.async_set_hvac_mode(hvac_mode)
             return
-        kind, value = self._target_command(kwargs)
+        controller = self.coordinator.controller
         if hvac_mode is None:
-            await self._send_target(kind, value)
+            await self._send_target(
+                *self._target_command(kwargs, controller.state.zone_mode(self.zone_id))
+            )
             return
 
         # Setting a mode can power on an off unit (S25). Validate both steps first.
         if (word := MODE_WORDS.get(hvac_mode)) is None:
             raise SerinValidationError("unsupported mode")
-        controller = self.coordinator.controller
+        kind, value = self._target_command(kwargs, word)
         controller.validate_zone_command(self.zone_id, kind, value, mode=word)
         await controller.set_mode(self.zone_id, word)
         try:

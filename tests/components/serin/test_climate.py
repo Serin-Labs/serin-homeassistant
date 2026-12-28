@@ -324,15 +324,93 @@ async def test_band_and_hvane(
     )
 
 
+@pytest.mark.parametrize(
+    ("entity_id", "addr", "step", "low_f", "low_c", "half", "up", "down"),
+    [
+        (KITCHEN, 4, 1, 66.2, 19, 22.5, 23, 21.5),
+        ("climate.server_room", 6, 2, 64.4, 18, 23, 23, 21),
+    ],
+)
 async def test_fahrenheit_on_grid(
-    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_id: str,
+    addr: int,
+    step: int,
+    low_f: float,
+    low_c: int,
+    half: float,
+    up: float,
+    down: float,
 ) -> None:
-    """A Fahrenheit setpoint lands on the controller's Celsius grid."""
+    """Use HA's service conversions and its displayed step on both Celsius grids."""
     hass.config.units = US_CUSTOMARY_SYSTEM
     await setup_entry(hass, hub_entry, [Platform.CLIMATE])
-    await call(hass, SERVICE_SET_TEMPERATURE, KITCHEN, **{ATTR_TEMPERATURE: 72})
-    # 72 °F is 22.22 °C; the grid of 0.5 makes it 22.0.
-    assert reading(hub, 4, "target_temp") in ("22", "22.0")
+    state = hass.states.get(entity_id)
+    assert state
+    increment = state.attributes["target_temp_step"]
+    assert increment == step
+    for fahrenheit, celsius in (
+        (71.5, 22),
+        (72.5, half),
+        (72, 22),
+        (72 + increment, up),
+        (72, 22),
+        (72 - increment, down),
+        (low_f, low_c),
+        (86, 30),
+    ):
+        await call(hass, SERVICE_SET_TEMPERATURE, entity_id, temperature=fahrenheit)
+        assert float(reading(hub, addr, "target_temp")) == celsius
+    await call(hass, SERVICE_SET_TEMPERATURE, entity_id, hvac_mode=HVACMode.DRY, temperature=72)
+    assert reading(hub, addr, "mode") == "dry"
+    assert float(reading(hub, addr, "target_temp")) == 22
+    with pytest.raises(ServiceValidationError):
+        await call(hass, SERVICE_SET_TEMPERATURE, entity_id, temperature=87)
+    assert len(hub.controller.records) == 10
+
+
+@pytest.mark.parametrize("fahrenheit", [False, True])
+async def test_target_limits_before_rounding(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry, fahrenheit: bool
+) -> None:
+    """A target below Cool's limit cannot round itself into range and power on."""
+    if fahrenheit:
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    with pytest.raises(ServiceValidationError):
+        await call(
+            hass,
+            SERVICE_SET_TEMPERATURE,
+            "climate.guest_room",
+            hvac_mode=HVACMode.COOL,
+            temperature=65.9 if fahrenheit else 18.9,
+        )
+    assert not hub.controller.records
+
+
+async def test_celsius_off_grid(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """An explicit Celsius request is already in the controller's units."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    with pytest.raises(ServiceValidationError):
+        await call(hass, SERVICE_SET_TEMPERATURE, KITCHEN, temperature=22.222222)
+    assert not hub.controller.records
+
+
+async def test_fahrenheit_fractional_limit(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A half-degree owner limit can fall between two whole-degree setpoints."""
+    setpoint = hub.controller.units[6].constraint("setpoint")
+    assert setpoint
+    setpoint["ranges"]["cool"]["max"] = 25.5
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    await call(hass, SERVICE_SET_TEMPERATURE, "climate.server_room", temperature=77.9)
+    assert float(reading(hub, 6, "target_temp")) == 25
 
 
 @pytest.mark.parametrize(
