@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
 from .entity import SerinUnitEntity, serin_command
+from .readings import current_reading
 
 PARALLEL_UPDATES = 1
 
@@ -60,7 +61,7 @@ class SerinFilterReset(SerinUnitEntity, ButtonEntity):
         if data.common.units[self.addr].constraints.offered(Kind.FILTER_RESET) is None:
             return False
         reading = data.state.reading(self.addr, ReadingKey.FILTER_SIGN)
-        return reading is not None and reading.is_current
+        return current_reading(reading) is not None
 
     @serin_command
     async def async_press(self) -> None:

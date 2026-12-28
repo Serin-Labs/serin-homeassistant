@@ -48,7 +48,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
 from .polling import DetailedPolling
-from .readings import NAMED_KEYS, Described, described_entities
+from .readings import NAMED_KEYS, Described, current_reading, described_entities
 from .topology import Topology
 
 type SerinConfigEntry = ConfigEntry[SerinCoordinator]
@@ -630,12 +630,11 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             async with asyncio.timeout(timeout):
                 while True:
                     state = self.controller.state
-                    reading = state.zone_reading(zone_id, "mode")
+                    reading = current_reading(state.zone_reading(zone_id, "mode"))
                     if (
                         self.controller.available
                         and reading is not None
                         and state.unit_available(reading.unit)
-                        and reading.is_current
                         and (
                             reading.word == mode
                             or (mode == "auto" and reading.word in ("auto_heat", "auto_cool"))

@@ -5,6 +5,7 @@ clearing an issue (contract sections 10 and 11)."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 
 import aiohttp
@@ -16,6 +17,7 @@ from aioserin import (
     EventType,
     NotSentCategory,
     ObsMessage,
+    ObsStatus,
     Outcome,
     SerinApiError,
     SerinClient,
@@ -429,6 +431,21 @@ async def test_filter_reset_read_by_id(
     assert result.source == "readback"
     assert result.kind == "filter_reset"
     assert result.ns_reason == "unsupported"
+
+
+async def test_commands_wait_for_status_recovery(
+    hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
+) -> None:
+    controller, _ = await make_controller(hub_client)
+    readings = controller.state.readings[4]
+    for key in ("mode", "filter_sign"):
+        readings[key] = replace(readings[key], status=ObsStatus.DOWN)
+    assert controller.state.zone_mode("z4") == "cool"  # the raw inspector still works
+    with pytest.raises(SerinValidationError):
+        await controller.set_setpoint("z4", 21)
+    with pytest.raises(SerinValidationError):
+        await controller.filter_reset(4)
+    assert not hub.controller.records
 
 
 async def test_filter_reset_needs_a_current_sign(

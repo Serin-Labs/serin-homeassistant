@@ -259,6 +259,12 @@ async def test_filter_reset(
     await wait_for(lambda: state_of(hass, button) != STATE_UNAVAILABLE)
     assert entity_registry.async_get(button) == entry
 
+    # Unit reachability can recover before the sign's status does.
+    await report(hub, hub_entry, 4, "filter_sign", status="down")
+    assert state_of(hass, button) == STATE_UNAVAILABLE
+    await report(hub, hub_entry, 4, "filter_sign", status="ok")
+    assert state_of(hass, button) != STATE_UNAVAILABLE
+
     # Unavailable while the filter sign is not current.
     await mock_hook(hub, "obs", {"unit": 4, "key": "filter_sign", "value": "garbage"})
     with patch("aioserin.ObsMessage.is_current", False):

@@ -28,6 +28,7 @@ from .const import (
     HEARTBEAT_TIMEOUT_S,
     OUTCOME_TIMEOUT_S,
     Kind,
+    ObsStatus,
     Outcome,
 )
 from .exceptions import (
@@ -733,7 +734,17 @@ class SerinController:
             raise SerinValidationError(f"zone {zone_id} does not offer {kind} now")
         if kind in (Kind.SETPOINT, Kind.SETPOINT_BAND):
             if mode is None:
-                mode = self.state.zone_mode(zone_id)
+                # The unit can recover before the observation's down status
+                # changes. A retained mode alone cannot authorize a target.
+                reading = self.state.zone_reading(zone_id, "mode")
+                if (
+                    reading is None
+                    or not self.state.unit_available(reading.unit)
+                    or not reading.is_current
+                    or reading.status is not ObsStatus.OK
+                ):
+                    raise SerinValidationError(f"zone {zone_id} has no current mode")
+                mode = reading.word
             else:
                 modes = zone.constraints.offered(Kind.MODE)
                 if modes is None or mode not in modes.options:
@@ -784,5 +795,10 @@ class SerinController:
         if unit is None or unit.constraints.offered(Kind.FILTER_RESET) is None:
             raise SerinValidationError(f"unit {addr} does not offer filter_reset")
         reading = self.state.reading(addr, "filter_sign")
-        if reading is None or not reading.is_current:
+        if (
+            reading is None
+            or not self.state.unit_available(addr)
+            or not reading.is_current
+            or reading.status is not ObsStatus.OK
+        ):
             raise SerinValidationError(f"unit {addr} has no current filter sign reading")

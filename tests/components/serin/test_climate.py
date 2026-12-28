@@ -345,6 +345,34 @@ async def test_mode_only_and_unsupported_shapes(
     assert [(r.kind, r.value) for r in hub.controller.records.values()] == [("mode", "cool")]
 
 
+async def test_mode_down_does_not_confirm(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A recovery unit message can precede the mode's change from down to ok."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    controller = hub_entry.runtime_data.controller
+    set_mode = controller.set_mode
+
+    async def during_recovery(zone: str, mode: str) -> None:
+        await set_mode(zone, mode)
+        await report(hub, hub_entry, 4, "mode", value="heat", status="down")
+
+    with (
+        patch.object(hub.controller, "effects", return_value=[]),
+        patch.object(controller, "set_mode", during_recovery),
+        patch("custom_components.serin.climate.MODE_FOLLOW_TIMEOUT", 0.05),
+        pytest.raises(HomeAssistantError) as caught,
+    ):
+        await call(
+            hass,
+            SERVICE_SET_TEMPERATURE,
+            KITCHEN,
+            **{ATTR_HVAC_MODE: HVACMode.HEAT, ATTR_TEMPERATURE: 21},
+        )
+    assert caught.value.translation_key == "mode_not_observed"
+    assert [r.kind for r in hub.controller.records.values()] == ["mode"]
+
+
 async def test_missing_mode_report(
     hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
 ) -> None:
