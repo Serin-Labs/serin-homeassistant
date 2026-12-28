@@ -727,6 +727,13 @@ class SerinController:
         zone = self.common.zone(zone_id)
         if zone is None:
             raise SerinValidationError(f"no zone {zone_id}")
+        # Only a conflicting report proves replacement. Before the first
+        # unit report, admission still owns the wait for a command prefix.
+        if any(
+            addr in self.state.units and not self.state.same_equipment(self.common, addr)
+            for addr in zone.member_addrs
+        ):
+            raise SerinValidationError(f"zone {zone_id} equipment has changed")
         if kind == Kind.FILTER_RESET:
             raise SerinValidationError("filter_reset is a unit command (filter_reset())")
         element = zone.constraints.offered(kind)
@@ -798,6 +805,7 @@ class SerinController:
         if (
             reading is None
             or not self.state.unit_available(addr)
+            or not self.state.same_equipment(self.common, addr)
             or not reading.is_current
             or reading.status is not ObsStatus.OK
         ):

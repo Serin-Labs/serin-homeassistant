@@ -91,7 +91,7 @@ async def async_setup_entry(
         new: list[SensorEntity] = []
         data = coordinator.data
         for addr, unit in data.common.units.items():
-            if addr not in data.topology.units:
+            if addr not in data.topology.units or not data.state.same_equipment(data.common, addr):
                 continue
             readings = data.state.readings.get(addr, {})
             for description in SENSORS:

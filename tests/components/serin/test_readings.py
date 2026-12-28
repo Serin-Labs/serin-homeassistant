@@ -2,10 +2,12 @@
 entity per described key of each unit, made from the static read's lists,
 and the enable rule (rule 5)."""
 
+import asyncio
 import json
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from aioserin import DescribedReading, Quantity, ReadingDescription, ReadingKind
@@ -356,6 +358,52 @@ async def set_group(
     hub.controller.readings_changed()
     await wait_for(lambda: entry.runtime_data.data.common.crev == hub.controller.crev)
     await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("replay", [False, True], ids=["live", "replay"])
+async def test_replacement_during_common_refresh(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    replay: bool,
+) -> None:
+    """A replacement's stream can arrive first. Never publish its data as the old unit."""
+    for item in add_coils(hub):
+        item["polled"] = True
+    await setup_entry(hass, hub_entry)
+    coordinator = hub_entry.runtime_data
+    controller = hub.controller
+    room = registry_entry(entity_registry, "u14", "intake_temp")
+    other = registry_entry(entity_registry, "u15", "intake_temp")
+    before = state_of(hass, other.entity_id)
+    assert before != STATE_UNAVAILABLE
+    read_common = coordinator.controller.refresh_common
+    release = asyncio.Event()
+
+    async def delayed() -> None:
+        await release.wait()
+        await read_common()
+
+    with patch.object(coordinator.controller, "refresh_common", delayed):
+        if replay:
+            await mock_hook(hub, "stream/drop")
+            await wait_for(lambda: not coordinator.last_update_success)
+        unit = controller.units[14]
+        unit.equipment_id = 256
+        controller.bump_crev()
+        controller.publish(controller.msg_unit(unit))
+        controller.set_reading(14, "intake_temp", "35.5")
+        controller.set_reading(14, OPTIONAL_COIL, "24.5")
+        await wait_for(lambda: coordinator.controller.state.reading(14, OPTIONAL_COIL) is not None)
+        await hass.async_block_till_done()
+        assert entity_id_of(entity_registry, "u14", OPTIONAL_COIL) is None
+        assert state_of(hass, room.entity_id) == STATE_UNAVAILABLE
+        assert state_of(hass, other.entity_id) == before
+        release.set()
+        await wait_for(lambda: entity_id_of(entity_registry, "u256", OPTIONAL_COIL) is not None)
+        await hass.async_block_till_done()
+    assert state_of(hass, entity_id_of(entity_registry, "u256", OPTIONAL_COIL)) == "24.5"
 
 
 async def test_follow_polling_enabled(

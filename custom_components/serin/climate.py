@@ -106,8 +106,7 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
         """Resolve declared power sources by observation order, then test freshness (8.2)."""
         data = self.coordinator.data
         shown = data.state.zone_shown(self.zone_id)
-        unit = data.common.units.get(shown)
-        if unit is None or not data.state.unit_available(shown):
+        if not data.unit_available(shown):
             return None
         power = data.state.reading(shown, ReadingKey.POWER)
         if shown in data.power_reports:

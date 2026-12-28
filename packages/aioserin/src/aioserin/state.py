@@ -90,6 +90,12 @@ class LiveState:
         except its issue entities (8.2)."""
         return self.unit_reach(addr) is Reach.REACHABLE
 
+    def same_equipment(self, common: CommonDocument, addr: int) -> bool:
+        """A replay or a live unit change can precede the static read (7.6)."""
+        report = self.units.get(addr)
+        unit = common.unit(addr)
+        return report is not None and unit is not None and report.equipment_id == unit.equipment_id
+
     def zone_shown(self, zone_id: str) -> int:
         """The unit whose state the zone shows; ``0`` when none is reachable."""
         zone = self.zones.get(zone_id)

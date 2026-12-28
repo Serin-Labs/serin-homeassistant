@@ -14,7 +14,6 @@ from aioserin import (
     READING_KEYS,
     DescribedReading,
     IssueDef,
-    LiveState,
     ObsMessage,
     ObsStatus,
     Quantity,
@@ -68,10 +67,10 @@ class Described:
     def key(self) -> str:
         return self.reading.key
 
-    def supported(self, state: LiveState) -> bool:
+    def supported(self, data: SerinData) -> bool:
         """Whether this unit has supplied usable evidence for a conditional field."""
-        obs = current_reading(state.reading(self.addr, self.key))
-        if obs is None or not state.unit_available(self.addr):
+        obs = current_reading(data.state.reading(self.addr, self.key))
+        if obs is None or not data.unit_available(self.addr):
             return False
         match self.reading.description.kind:
             case ReadingKind.NUMBER:

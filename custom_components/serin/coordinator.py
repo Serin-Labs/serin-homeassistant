@@ -92,6 +92,10 @@ class SerinData:
     topology: Topology
     power_reports: frozenset[int]
 
+    def unit_available(self, addr: int) -> bool:
+        """Only present a replacement's observations under its own identity."""
+        return self.state.unit_available(addr) and self.state.same_equipment(self.common, addr)
+
 
 class SerinCoordinator(DataUpdateCoordinator[SerinData]):
     """One controller, pushed by its stream."""
@@ -312,7 +316,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             key
             for key, item in wanted.items()
             if item.reading.presentation == "conditional"
-            and not (item.reading.polled and item.supported(self.data.state))
+            and not (item.reading.polled and item.supported(self.data))
         }
         self._awaiting_support = {
             key: wanted[key] for key in deferred if wanted[key].reading.polled
@@ -429,7 +433,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                     self._add_entities()
             case ObsMessage(unit=addr, key=key) if key in self.data.common.readings:
                 waiting = self._awaiting_support.get((addr, key))
-                if waiting and waiting.supported(self.data.state):
+                if waiting and waiting.supported(self.data):
                     self.async_sync_described()
                     self._add_entities()
                 # A described reading wakes only its own entity (7.7).
@@ -437,7 +441,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             case UnitMessage(addr=addr):
                 # A good observation can reach the client just before the unit recovers.
                 if message.reachable and any(
-                    item.addr == addr and item.supported(self.data.state)
+                    item.addr == addr and item.supported(self.data)
                     for item in self._awaiting_support.values()
                 ):
                     self.async_sync_described()
@@ -634,7 +638,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                     if (
                         self.controller.available
                         and reading is not None
-                        and state.unit_available(reading.unit)
+                        and self.data.unit_available(reading.unit)
                         and (
                             reading.word == mode
                             or (mode == "auto" and reading.word in ("auto_heat", "auto_cool"))

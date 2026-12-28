@@ -433,6 +433,22 @@ async def test_filter_reset_read_by_id(
     assert result.ns_reason == "unsupported"
 
 
+async def test_commands_replacement(
+    hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
+) -> None:
+    """New stream evidence cannot authorize commands against an old static read."""
+    controller, _ = await make_controller(hub_client)
+    state = controller.state
+    state.units[4] = replace(state.units[4], equipment_id=256)
+    for key in ("mode", "filter_sign"):
+        state.readings[4][key] = replace(state.readings[4][key], equipment_id=256)
+    with pytest.raises(SerinValidationError):
+        await controller.set_mode("z4", "heat")
+    with pytest.raises(SerinValidationError):
+        await controller.filter_reset(4)
+    assert not hub.controller.records
+
+
 async def test_commands_wait_for_status_recovery(
     hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
 ) -> None:

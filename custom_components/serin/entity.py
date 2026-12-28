@@ -88,7 +88,7 @@ class SerinUnitEntity(SerinEntity):
     @property
     @override
     def available(self) -> bool:
-        return super().available and self.coordinator.data.state.unit_available(self.addr)
+        return super().available and self.coordinator.data.unit_available(self.addr)
 
 
 class SerinReadingEntity(SerinUnitEntity):
@@ -143,8 +143,8 @@ class SerinZoneEntity(SerinEntity):
     @property
     @override
     def available(self) -> bool:
-        state = self.coordinator.data.state
-        return super().available and state.unit_available(state.zone_shown(self.zone_id))
+        data = self.coordinator.data
+        return super().available and data.unit_available(data.state.zone_shown(self.zone_id))
 
 
 def serin_command[EntityT: SerinEntity, **P](

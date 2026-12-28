@@ -99,6 +99,8 @@ async def async_setup_entry(
         new: list[BinarySensorEntity] = []
         data = coordinator.data
         for addr in data.topology.units:
+            if not data.state.same_equipment(data.common, addr):
+                continue
             readings = data.state.readings.get(addr, {})
             for description in READINGS:
                 if description.key in readings and (addr, description.key) not in added:
