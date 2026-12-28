@@ -113,9 +113,8 @@ firmware sends no list, and then only the entities above show.
 - Service-only readings stay disabled until you enable them yourself.
 - When Home Assistant enables an existing entity, it reloads the integration
   about 30 seconds later.
-- Home Assistant does not change an entity that you enabled or disabled
-  yourself, and it does not disable an entity when the controller stops
-  reading it.
+- Home Assistant preserves your manual choices. By default, stopping a
+  polling group leaves its existing entities enabled.
 - If you turned off **Enable newly added entities** in the system options
   of the controller's entry, all new service readings are disabled, and
   Home Assistant does not enable them. Enable the entities that you want.
@@ -129,6 +128,27 @@ firmware sends no list, and then only the entities above show.
   `states('sensor.x', rounded=True)` shows the rounded value.
 - When a reading leaves the controller's list, for example after a firmware
   update, Home Assistant removes its entity.
+
+### Follow detailed polling
+
+To stop recording a group's readings when you turn the group off, go to
+**Settings** > **Devices & services** > **Serin** and open the controller's
+options. Turn on **Follow detailed polling** and select the existing
+readings you want to include. The setting is off by default.
+
+A disabled entity stops recording new history and cannot be used in
+automations. Its entity ID and existing history stay in place. When the
+group starts again, Home Assistant enables the reading once it qualifies.
+Changing the interval or temporarily losing contact with a unit leaves
+the entity enabled.
+
+New supported readings supplied only by detailed polling follow the
+setting automatically. This requires controller firmware that identifies
+these readings. Standing readings, service-only fields, and entities you
+disabled yourself are excluded. You can stop following one reading by
+changing its enabled status manually or clearing it in the options. Turn
+the setting off to keep all entities at their current status and return to
+the default behavior.
 
 ### Supported functions
 

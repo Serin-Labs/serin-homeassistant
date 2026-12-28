@@ -95,6 +95,7 @@ def test_unit_label_override() -> None:
         "polled": True,
         "name": "Liquid pipe temperature",
         "presentation": "conditional",
+        "poll_controlled": True,
     }
     outdoor["readings"] = [context]
     common = CommonDocument.parse(doc)
@@ -104,6 +105,14 @@ def test_unit_label_override() -> None:
     assert common.units[1].readings[0].presentation == "normal"
     assert common.described(51)[0].presentation == "conditional"
     assert common.described(51)[0].polled
+    assert common.described(51)[0].poll_controlled
+    assert not common.described(1)[0].poll_controlled
+    context["polled"] = None
+    assert not CommonDocument.parse(doc).described(51)[0].poll_controlled
+    context["polled"] = False
+    assert CommonDocument.parse(doc).described(51)[0].poll_controlled
+    context["poll_controlled"] = 1
+    assert not CommonDocument.parse(doc).described(51)[0].poll_controlled
     del context["name"]
     context["presentation"] = "service_only"
     unnamed = CommonDocument.parse(doc).described(51)[0]

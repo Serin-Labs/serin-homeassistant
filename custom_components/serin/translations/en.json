@@ -71,6 +71,25 @@
       }
     }
   },
+  "options": {
+    "abort": {
+      "not_loaded": "Connect to the controller before changing its options."
+    },
+    "step": {
+      "init": {
+        "title": "Follow detailed polling",
+        "description": "When a group stops, Home Assistant disables the readings you select and new readings supplied only by detailed polling. Disabled entities stop recording history and cannot be used in automations. When polling resumes, supported readings are enabled again.",
+        "data": {
+          "follow_detailed_polling": "Follow detailed polling",
+          "managed_readings": "Existing readings to include"
+        },
+        "data_description": {
+          "follow_detailed_polling": "Leave this off to keep entities enabled when polling stops.",
+          "managed_readings": "Changing an entity’s enabled status yourself removes it from this selection."
+        }
+      }
+    }
+  },
   "device": {
     "indoor_unit": {
       "name": "Indoor unit {addr}"

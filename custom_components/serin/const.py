@@ -6,6 +6,9 @@ from typing import Final
 DOMAIN: Final = "serin"
 LOGGER = logging.getLogger(__package__)
 
+CONF_FOLLOW_POLLING: Final = "follow_detailed_polling"
+CONF_MANAGED_READINGS: Final = "managed_readings"
+
 #: Every Serin controller serves the Common API on TCP port 80 (contract section 2).
 DEFAULT_PORT: Final = 80
 

@@ -38,7 +38,9 @@ def test_every_key_has_a_text() -> None:
     known = set(TEXTS["exceptions"]) | set(TEXTS["issues"]) | entity_and_device_keys()
     missing = literal_keys("translation_key") - known
     assert not missing
-    reasons = literal_keys("reason") - set(TEXTS["config"]["abort"])
+    reasons = (
+        literal_keys("reason") - set(TEXTS["config"]["abort"]) - set(TEXTS["options"]["abort"])
+    )
     assert not reasons
 
 

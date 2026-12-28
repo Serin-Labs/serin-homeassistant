@@ -44,6 +44,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
+from .polling import DetailedPolling
 from .readings import NAMED_KEYS, Described, described_entities
 from .topology import Topology
 
@@ -97,6 +98,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         if TYPE_CHECKING:
             assert entry.unique_id is not None
         self.device_id: str = entry.unique_id
+        self.polling = DetailedPolling(hass, entry)
         self.client = client
         self.controller = SerinController(client, expected_id=self.device_id)
         #: The device registry id of the controller device; units link to it.
@@ -255,7 +257,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
           integration, because the key was not polled when first seen) once
           its key is polled and meets the controller's presentation policy.
           An entity the person enabled or disabled is not
-          changed, and none is disabled when ``polled`` becomes false. While
+          changed. Only the optional DetailedPolling policy can disable
+          selected readings when ``polled`` becomes false. While
           the entry's system option disables new entities, Home Assistant
           also marks them disabled by the integration; then none is enabled,
           as the two cannot be told apart.
@@ -277,6 +280,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self._awaiting_support = {
             key: wanted[key] for key in deferred if wanted[key].reading.polled
         }
+        promoted: set[str] = set()
         may_enable = not self.config_entry.pref_disable_new_entities
         prefixes = {
             f"{self.device_id}_{unit_key}_": addr
@@ -314,9 +318,11 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
             ):
                 LOGGER.debug("Enabling %s: the controller now reads it", entry.entity_id)
-                registry.async_update_entity(entry.entity_id, disabled_by=None)
+                self.polling.async_set_enabled(entry.entity_id, True)
+                promoted.add(entry.unique_id)
                 self._described_made.discard(tag)
         self.described = {key: item for key, item in wanted.items() if key not in deferred}
+        self.polling.async_sync(self.data.topology, self.described, promoted)
         # Forget a key no longer listed, so it gets its entity again when it
         # comes back.
         self._described_made &= {(item.platform, addr, key) for (addr, key), item in wanted.items()}

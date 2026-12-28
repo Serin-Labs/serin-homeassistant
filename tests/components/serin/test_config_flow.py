@@ -1186,3 +1186,20 @@ async def test_reconfigure_wrong_device_after_new_token(
         )
     assert result["reason"] == "wrong_device"
     mocked.assert_awaited_once()
+
+
+async def test_follow_polling_options(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
+    """Opt in to following new detailed readings, even before any have arrived."""
+    await setup_entry(hass, hub_entry)
+    flow = hass.config_entries.options
+    step = await flow.async_init(hub_entry.entry_id)
+    assert step["type"] is FlowResultType.FORM
+    assert step["data_schema"] is not None
+    assert step["data_schema"]({}) == {"follow_detailed_polling": False}
+    result = await flow.async_configure(step["flow_id"], {"follow_detailed_polling": True})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert hub_entry.options == {"follow_detailed_polling": True, "managed_readings": {}}
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+    step = await flow.async_init(hub_entry.entry_id)
+    assert step["type"] is FlowResultType.ABORT
+    assert step["reason"] == "not_loaded"

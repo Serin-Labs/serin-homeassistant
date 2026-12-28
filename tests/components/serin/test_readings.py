@@ -323,7 +323,7 @@ def add_coils(hub: RunningMock) -> list[dict[str, Any]]:
         for key, name in [
             ("liquid_pipe_temp", "Liquid pipe temperature"),
             ("pipe_temp", "Gas pipe temperature"),
-            ("indoor_eev_pulse", "Indoor valve command"),
+            ("indoor_eev_pulse", "Indoor valve pulses (Li)"),
             (OPTIONAL_COIL, "Indoor TH4 temperature"),
         ]:
             valve = key == "indoor_eev_pulse"
@@ -339,7 +339,7 @@ def add_coils(hub: RunningMock) -> list[dict[str, Any]]:
                 },
             )
             item = next(r for r in hub.controller.units[addr].readings or [] if r["key"] == key)
-            item.update(presentation="conditional", polled=False)
+            item.update(name=name, presentation="conditional", polled=False, poll_controlled=True)
             group.append(item)
     return group
 
@@ -356,6 +356,213 @@ async def set_group(
     hub.controller.readings_changed()
     await wait_for(lambda: entry.runtime_data.data.common.crev == hub.controller.crev)
     await hass.async_block_till_done()
+
+
+async def test_follow_polling_enabled(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Only the scheduled, supported readings follow the group. Overrides survive reload."""
+    group = add_coils(hub)
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    hass.config_entries.async_update_entry(
+        hub_entry, options={"follow_detailed_polling": True, "managed_readings": {}}
+    )
+    await set_group(hass, hub, hub_entry, group, True)
+    assert not hub_entry.options["managed_readings"]
+    for addr in COIL_UNITS:
+        for key in COIL_KEYS:
+            hub.controller.set_reading(addr, key, "5")
+    await wait_for(lambda: entity_id_of(entity_registry, "u18", COIL_KEYS[-1]) is not None)
+    await hass.async_block_till_done()
+
+    def readings() -> list[er.RegistryEntry]:
+        return [
+            registry_entry(entity_registry, f"u{addr}", key)
+            for addr in COIL_UNITS
+            for key in COIL_KEYS
+        ]
+
+    ids = {reg.unique_id for reg in readings()}
+    await set_group(hass, hub, hub_entry, group, True)  # interval-only revision
+    coordinator = hub_entry.runtime_data
+    await set_group(hass, hub, hub_entry, group, False)
+    assert all(reg.disabled_by is er.RegistryEntryDisabler.INTEGRATION for reg in readings())
+    assert all(hass.states.get(reg.entity_id) is None for reg in readings())
+    assert hub_entry.options["managed_readings"] == dict.fromkeys(ids, False)
+    assert hub_entry.runtime_data is coordinator
+    assert entity_id_of(entity_registry, "u14", OPTIONAL_COIL) is None
+    assert registry_entry(entity_registry, "u14", "intake_temp").disabled_by is None
+    assert (
+        registry_entry(
+            entity_registry, "u14", "unit_unreachable", Platform.BINARY_SENSOR
+        ).disabled_by
+        is None
+    )
+
+    # Manual enable releases the entity. Restart carries over the other 14.
+    manual, disabled, *_ = readings()
+    entity_registry.async_update_entity(manual.entity_id, disabled_by=None)
+    await hass.async_block_till_done()
+    assert manual.unique_id not in hub_entry.options["managed_readings"]
+    assert await hass.config_entries.async_reload(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    await set_group(hass, hub, hub_entry, group, True)
+    assert all(reg.disabled_by is None for reg in readings())
+    assert all(state_of(hass, reg.entity_id) == "5.0" for reg in readings())
+    entity_registry.async_update_entity(
+        disabled.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    assert disabled.unique_id not in hub_entry.options["managed_readings"]
+    await set_group(hass, hub, hub_entry, group, False)
+    await set_group(hass, hub, hub_entry, group, False)
+    assert readings()[0].disabled_by is None
+    assert readings()[1].disabled_by is er.RegistryEntryDisabler.USER
+    assert sum(reg.disabled_by is er.RegistryEntryDisabler.INTEGRATION for reg in readings()) == 13
+    await set_group(hass, hub, hub_entry, group, True)
+    assert readings()[1].disabled_by is er.RegistryEntryDisabler.USER
+    assert {reg.unique_id for reg in readings()} == ids
+
+
+async def test_follow_polling_existing_selection(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Offer named choices, preserve unselected entities and stop following on opt-out."""
+    group = add_coils(hub)
+    for item in group:
+        item["polled"] = True
+    for addr in COIL_UNITS:
+        hub.controller.set_reading(addr, COIL_KEYS[0], "20")
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    flow = hass.config_entries.options
+    step = await flow.async_init(hub_entry.entry_id)
+    schema = step["data_schema"]
+    assert schema is not None
+    assert not schema({})["managed_readings"]
+    selected = registry_entry(entity_registry, "u14", COIL_KEYS[0])
+    choices = schema.schema["managed_readings"].config["options"]
+    assert len(choices) == 5
+    assert any(
+        option["value"] == selected.unique_id and "Bedroom 1" in option["label"]
+        for option in choices
+    )
+    await flow.async_configure(
+        step["flow_id"], {"follow_detailed_polling": True, "managed_readings": [selected.unique_id]}
+    )
+    await hass.async_block_till_done()
+    assert hub_entry.options["managed_readings"] == {selected.unique_id: True}
+    # Temporary reach loss or an unchanged schedule cannot stop history.
+    hub.controller.set_reach(14, "unreachable")
+    await set_group(hass, hub, hub_entry, group, True)
+    assert registry_entry(entity_registry, "u14", COIL_KEYS[0]).disabled_by is None
+    hub.controller.set_reach(14, "reachable")
+    await set_group(hass, hub, hub_entry, group, False)
+    assert (
+        registry_entry(entity_registry, "u14", COIL_KEYS[0]).disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+    assert registry_entry(entity_registry, "u15", COIL_KEYS[0]).disabled_by is None
+    await set_group(hass, hub, hub_entry, group, True)
+
+    step = await flow.async_init(hub_entry.entry_id)
+    assert step["data_schema"] is not None
+    assert step["data_schema"]({})["managed_readings"] == [selected.unique_id]
+    await flow.async_configure(step["flow_id"], {"follow_detailed_polling": False})
+    await hass.async_block_till_done()
+    await set_group(hass, hub, hub_entry, group, False)
+    assert registry_entry(entity_registry, "u14", COIL_KEYS[0]).disabled_by is None
+    assert not hub_entry.options["managed_readings"]
+
+
+async def test_follow_polling_new_normal_reading(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """A normal diagnostic first registered with its group off still follows later."""
+    hass.config_entries.async_update_entry(
+        hub_entry, options={"follow_detailed_polling": True, "managed_readings": {}}
+    )
+    group = [r for r in hub.controller.units[51].readings or [] if r["key"] == "lev1"]
+    group[0]["poll_controlled"] = True
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    lev = registry_entry(entity_registry, "u51", "lev1")
+    assert lev.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    await set_group(hass, hub, hub_entry, group, True)
+    assert registry_entry(entity_registry, "u51", "lev1").disabled_by is None
+    await set_group(hass, hub, hub_entry, group, False)
+    assert (
+        registry_entry(entity_registry, "u51", "lev1").disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+
+
+async def test_follow_polling_identity_and_preference(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Only known identities and a confirmed schedule can change the registry."""
+    group = add_coils(hub)
+    controller = hub.controller
+    controller.units[15].equipment_id = 0
+    for item in group:
+        item["polled"] = True
+    for addr in (14, 15, 16):
+        controller.set_reading(addr, COIL_KEYS[0], "20")
+    hass.config_entries.async_update_entry(
+        hub_entry, options={"follow_detailed_polling": True, "managed_readings": {}}
+    )
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    first = registry_entry(entity_registry, "u14", COIL_KEYS[0])
+    third = registry_entry(entity_registry, "u16", COIL_KEYS[0])
+    outside = entity_registry.async_get_or_create(Platform.SENSOR, "example", "test")
+    entity_registry.async_update_entity(
+        outside.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    assert hub_entry.options["managed_readings"] == {first.unique_id: True, third.unique_id: True}
+
+    # A malformed field cannot stand in for a confirmed transition to false.
+    group[0].pop("polled")
+    controller.readings_changed()
+    await wait_for(lambda: hub_entry.runtime_data.data.common.crev == controller.crev)
+    assert registry_entry(entity_registry, "u14", COIL_KEYS[0]).disabled_by is None
+    assert first.unique_id not in hub_entry.options["managed_readings"]
+    await set_group(hass, hub, hub_entry, group, False)
+    assert registry_entry(entity_registry, "a15", COIL_KEYS[0]).disabled_by is None
+    assert registry_entry(entity_registry, "u14", COIL_KEYS[0]).disabled_by is None
+    assert (
+        registry_entry(entity_registry, "u16", COIL_KEYS[0]).disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+
+    # A new unit at the same address cannot inherit the previous unit's enrollment.
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+    controller.units[16].equipment_id = 116
+    hass.config_entries.async_update_entry(hub_entry, pref_disable_new_entities=True)
+    for item in group:
+        item["polled"] = True
+    controller.readings_changed()
+    assert await hass.config_entries.async_setup(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    replacement = registry_entry(entity_registry, "u116", COIL_KEYS[0])
+    assert replacement.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert not hub_entry.options["managed_readings"]
+    await set_group(hass, hub, hub_entry, group, False)
+    await set_group(hass, hub, hub_entry, group, True)
+    assert (
+        registry_entry(entity_registry, "u116", COIL_KEYS[0]).disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
 
 
 async def test_conditional_coils_wait_for_support(

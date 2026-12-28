@@ -350,6 +350,7 @@ class UnitReading:
     role: str | None = None
     name: str | None = None
     presentation: str | None = None
+    poll_controlled: bool = False
 
     @staticmethod
     def parse(value: Any) -> UnitReading | None:
@@ -366,6 +367,8 @@ class UnitReading:
         return UnitReading(
             key=key,
             polled=polled is True,
+            # A missing or malformed schedule cannot authorize a reverse transition.
+            poll_controlled=value.get("poll_controlled") is True and isinstance(polled, bool),
             role=role if role == "power_report" else None,
             name=name.strip() if isinstance(name, str) and name.strip() else None,
             presentation=presentation
@@ -381,6 +384,7 @@ class DescribedReading:
     description: ReadingDescription
     polled: bool
     presentation: str | None = None
+    poll_controlled: bool = False
 
     @property
     def key(self) -> str:
@@ -577,7 +581,11 @@ class CommonDocument:
                 continue
             if reading.name is not None:
                 description = replace(description, name=reading.name)
-            result.append(DescribedReading(description, reading.polled, reading.presentation))
+            result.append(
+                DescribedReading(
+                    description, reading.polled, reading.presentation, reading.poll_controlled
+                )
+            )
         return tuple(result)
 
     def zone(self, zone_id: str) -> Zone | None:
