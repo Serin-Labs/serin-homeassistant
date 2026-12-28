@@ -6,6 +6,7 @@ only the entities of the unit, zone or controller it is about.
 """
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, override
 
@@ -18,6 +19,7 @@ from aioserin import (
     IssueDef,
     LiveState,
     ObsMessage,
+    Outcome,
     ReadingKey,
     SerinAuthError,
     SerinClient,
@@ -28,6 +30,7 @@ from aioserin import (
     SerinVersionError,
     UnitMessage,
     ZoneMessage,
+    raise_for_outcome,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -49,6 +52,8 @@ from .readings import NAMED_KEYS, Described, described_entities
 from .topology import Topology
 
 type SerinConfigEntry = ConfigEntry[SerinCoordinator]
+type ResetListener = Callable[[str, str, Outcome], None]
+RESET_OUTCOMES = (Outcome.CONFIRMED, Outcome.NOT_SENT, Outcome.UNCONFIRMED)
 
 #: A listener's subject: the controller, one unit or one zone.
 CONTROLLER = "controller"
@@ -105,6 +110,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self.controller_device: str | None = None
         self._subject_listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._entity_adders: list[CALLBACK_TYPE] = []
+        self._reset_listener: ResetListener | None = None
         self._seen_readings: set[tuple[int, str]] = set()
         self.described: dict[tuple[int, str], Described] = {}
         self._awaiting_support: dict[tuple[int, str], Described] = {}
@@ -210,6 +216,37 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         await self.async_stop()
 
     # ----- listeners -----------------------------------------------------------
+
+    @callback
+    def async_add_reset_listener(self, listener: ResetListener) -> CALLBACK_TYPE:
+        """Connect the controller's single opt-in reset event while enabled."""
+        self._reset_listener = listener
+
+        @callback
+        def remove() -> None:
+            self._reset_listener = None
+
+        return remove
+
+    async def async_filter_reset(self, addr: int) -> None:
+        """Publish one result of this button press, then preserve its error (10.8)."""
+        listener = self._reset_listener
+        topology = self.data.topology
+        key = topology.unit_keys[addr]
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, topology.units[addr]), self.config_entry.entry_id
+        )
+        name = (device.name_by_user or device.name) if device else None
+        # The client resolves a single result across POST, stream and readback.
+        # A second stream delivery or another client's outcome cannot trigger it.
+        result = await self.controller.filter_reset(addr, check=False)
+        if (
+            listener is not None
+            and listener is self._reset_listener
+            and result.outcome in RESET_OUTCOMES
+        ):
+            listener(key, name or key, result.outcome)
+        raise_for_outcome(result)
 
     @callback
     def async_add_subject_listener(self, subject: str, update: CALLBACK_TYPE) -> CALLBACK_TYPE:

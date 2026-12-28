@@ -172,6 +172,30 @@ Select it after you clean the filter.
 The firmware update entity only shows if an update is available. To
 install an update, use the controller's web page.
 
+### Optional Filter sign reset event
+
+If any unit offers **Reset filter sign**, you can enable **Filter sign
+reset** under **Events** on the controller. It starts disabled. Each
+completed request from this integration reports one result.
+
+- **Confirmed** means the unit replied and a fresh reading showed a clear
+  sign. This can happen even if the sign was already clear.
+- **Not sent** means the command never reached the bus.
+- **Unconfirmed** means confirmation was missing. The reset may have worked.
+  Check the **Filter** reading before deciding whether to press again.
+
+A timeout alone produces no event. Cleaning, a reset at a wall remote and
+a change to the sign cannot be inferred from this event. The button and
+the **Filter** reading work while the event is disabled.
+
+To get a notification, choose the **Event received** automation trigger,
+select the controller's **Filter sign reset** entity, then choose **Not
+sent** and **Unconfirmed**. The attribute
+`trigger.to_state.attributes.unit_name` gives the affected unit's name
+at the time of the request. `trigger.to_state.attributes.unit_key` gives
+its stable key within that controller. Use queued mode to preserve repeated
+results. A reconnection alone produces no event.
+
 ## Data updates
 
 The controller sends each change to Home Assistant through one connection

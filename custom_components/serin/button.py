@@ -41,7 +41,7 @@ async def async_setup_entry(
 
 
 class SerinFilterReset(SerinUnitEntity, ButtonEntity):
-    """Says that the unit's filter was cleaned."""
+    """Request a reset of the unit's filter sign."""
 
     _attr_translation_key = "filter_reset"
     _attr_entity_category = EntityCategory.CONFIG
@@ -64,4 +64,4 @@ class SerinFilterReset(SerinUnitEntity, ButtonEntity):
 
     @serin_command
     async def async_press(self) -> None:
-        await self.coordinator.controller.filter_reset(self.addr)
+        await self.coordinator.async_filter_reset(self.addr)

@@ -146,6 +146,26 @@
         "name": "Reset filter sign"
       }
     },
+    "event": {
+      "filter_sign_reset": {
+        "name": "Filter sign reset",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "confirmed": "Confirmed",
+              "not_sent": "Not sent",
+              "unconfirmed": "Unconfirmed"
+            }
+          },
+          "unit_key": {
+            "name": "Unit key"
+          },
+          "unit_name": {
+            "name": "Unit"
+          }
+        }
+      }
+    },
     "climate": {
       "zone": {
         "state_attributes": {

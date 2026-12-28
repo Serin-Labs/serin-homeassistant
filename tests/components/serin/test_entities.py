@@ -273,7 +273,7 @@ async def test_filter_reset_error(hass: HomeAssistant, hub_entry: MockConfigEntr
         patch(
             "aioserin.SerinController.filter_reset",
             side_effect=SerinCommandUnconfirmedError("u"),
-        ),
+        ) as reset,
         pytest.raises(HomeAssistantError) as caught,
     ):
         await hass.services.async_call(
@@ -282,6 +282,7 @@ async def test_filter_reset_error(hass: HomeAssistant, hub_entry: MockConfigEntr
             {ATTR_ENTITY_ID: "button.kitchen_reset_filter_sign"},
             blocking=True,
         )
+    reset.assert_awaited_once_with(4, check=False)
     assert caught.value.translation_key == "command_unconfirmed"
 
 
