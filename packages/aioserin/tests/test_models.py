@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -236,6 +237,9 @@ def test_hub_state_helpers() -> None:
     assert state.zone_mode("z99") is None
     assert state.zone_shown("z99") == 0
     assert state.zone_mode("z10") == "auto_heat"
+    state.apply(replace(state.zones["z1"], shown=2))
+    del state.readings[2]["mode"]
+    assert state.zone_mode("z1") is None  # a missing reading never borrows the lead's mode
     intake = state.zone_reading("z1", "intake_temp")
     assert intake is not None
     assert intake.number is not None
@@ -275,6 +279,33 @@ def obs(**kw: Any) -> ObsMessage:
     message = parse_message(doc)
     assert isinstance(message, ObsMessage)
     return message
+
+
+def test_optional_observation_sequence() -> None:
+    assert obs().seq is None
+    assert obs(seq=0).seq == 0
+    for value in (-1, 1 << 64, True, "23", None):
+        assert obs(seq=value).seq is None
+
+
+def test_observation_order_and_identity() -> None:
+    state = LiveState()
+    state.apply(obs(seq=5, value="off"))
+    state.apply(obs(seq=4, value="on"))
+    assert state.readings[1]["power"].is_on is False
+    state.apply(obs(seq=5, value="off", freshness="stale"))
+    assert not state.readings[1]["power"].is_current
+    # Stale raw values remain inspectable.
+    assert state.readings[1]["power"].is_on is False
+    state.apply(obs(seq=(1 << 32) | 1, key="mode", value="heat"))
+    assert state.reading(1, "power") is None
+    unit = parse_message(next(m for m in wire_replay("hub") if m.get("addr") == 1))
+    assert isinstance(unit, UnitMessage)
+    state.apply(unit)
+    state.apply(replace(unit, equipment_id=256))
+    assert state.reading(1, "mode") is None
+    state.apply(obs(seq=(1 << 32) | 2, key="mode", value="cool"))
+    assert state.reading(1, "mode") is None
 
 
 def test_reading_words_and_numbers() -> None:

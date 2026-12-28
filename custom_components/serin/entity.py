@@ -8,6 +8,7 @@ from aioserin import (
     DescribedReading,
     NotSentCategory,
     ObsMessage,
+    ObsStatus,
     SerinAuthenticationError,
     SerinCommandBusyError,
     SerinCommandNotSentError,
@@ -36,6 +37,11 @@ from .coordinator import (
     unit_subject,
     zone_subject,
 )
+
+
+def current_reading(obs: ObsMessage | None) -> ObsMessage | None:
+    """Use only valid, current observations. Restored values never enter the stream (9.7)."""
+    return obs if obs is not None and obs.is_current and obs.status is ObsStatus.OK else None
 
 
 class SerinEntity(CoordinatorEntity[SerinCoordinator]):
@@ -118,7 +124,7 @@ class SerinReadingEntity(SerinUnitEntity):
 
     @property
     def _reading(self) -> ObsMessage | None:
-        return self.coordinator.data.state.reading(self.addr, self.key)
+        return current_reading(self.coordinator.data.state.reading(self.addr, self.key))
 
 
 class SerinZoneEntity(SerinEntity):
@@ -132,7 +138,8 @@ class SerinZoneEntity(SerinEntity):
     @property
     @override
     def available(self) -> bool:
-        return super().available and self.coordinator.data.state.zone_shown(self.zone_id) != 0
+        state = self.coordinator.data.state
+        return super().available and state.unit_available(state.zone_shown(self.zone_id))
 
 
 def serin_command[EntityT: SerinEntity, **P](

@@ -25,7 +25,7 @@ from syrupy.assertion import SnapshotAssertion
 
 from serin_mock import RunningMock
 
-from .conftest import HUB_ID, mock_hook, setup_entry, wait_for
+from .conftest import HUB_ID, mock_hook, report, setup_entry, wait_for
 
 
 def state_of(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -76,6 +76,32 @@ async def test_sensor_follows_unit(
     await wait_for(lambda: state_of(hass, entity_id) == "24.5")
     await mock_hook(hub, "obs", {"unit": 4, "key": "intake_temp", "value": "warm"})
     await wait_for(lambda: state_of(hass, entity_id) == STATE_UNKNOWN)
+
+
+async def test_current_evidence(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A raw value remains inspectable without becoming a current HA observation."""
+    await setup_entry(hass, hub_entry, [Platform.SENSOR, Platform.BINARY_SENSOR])
+    room = "sensor.kitchen_room_temperature"
+    for evidence in ({"freshness": "stale"}, {"validity": "suspect"}):
+        await report(hub, hub_entry, 4, "intake_temp", value="22", **evidence)
+        assert state_of(hass, room) == STATE_UNKNOWN
+        assert hub_entry.runtime_data.data.state.readings[4]["intake_temp"].value == "22"
+    await report(hub, hub_entry, 4, "intake_temp", value="0")
+    assert state_of(hass, room) == "0.0"
+    await report(hub, hub_entry, 4, "filter_sign", value="off")
+    assert state_of(hass, "binary_sensor.kitchen_filter") == STATE_OFF
+    await report(hub, hub_entry, 4, "filter_sign", freshness="stale")
+    assert state_of(hass, "binary_sensor.kitchen_filter") == STATE_UNKNOWN
+    fault = "binary_sensor.kitchen_fault"
+    await report(hub, hub_entry, 4, "fault", value="1500", validity="suspect")
+    state = hass.states.get(fault)
+    assert state is not None
+    assert state.state == STATE_UNKNOWN
+    assert state.attributes["fault_code"] is None
+    await report(hub, hub_entry, 4, "fault", value="")
+    assert state_of(hass, fault) == STATE_OFF
 
 
 async def test_issue_entities(

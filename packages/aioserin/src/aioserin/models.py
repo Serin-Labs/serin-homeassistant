@@ -347,6 +347,7 @@ class UnitReading:
     #: The controller reads this key from this unit as it is set up now;
     #: ``False`` while only a poll group that is off reads it.
     polled: bool
+    role: str | None = None
 
     @staticmethod
     def parse(value: Any) -> UnitReading | None:
@@ -357,7 +358,8 @@ class UnitReading:
         key, polled = value.get("key"), value.get("polled")
         if not isinstance(key, str) or not key:
             return None
-        return UnitReading(key, polled is True)
+        role = value.get("role")
+        return UnitReading(key, polled is True, role if role == "power_report" else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -660,6 +662,8 @@ class ObsMessage(StreamMessage):
     freshness: Freshness
     validity: Validity
     status: ObsStatus
+    #: Observation sequence, with the controller epoch in its high 32 bits (9.7).
+    seq: int | None = None
     #: ``time.monotonic()`` when the client received the message.
     received: float = 0.0
 
@@ -785,7 +789,9 @@ def parse_message(data: Any, *, received: float | None = None) -> StreamMessage:
             received=when,
         )
     if t == "obs":
+        seq = doc.get("seq")
         return ObsMessage(
+            seq=seq if type(seq) is int and 0 <= seq < 1 << 64 else None,
             **base,
             unit=_int(doc, "unit", what),
             equipment_id=_int(doc, "equipment_id", what),

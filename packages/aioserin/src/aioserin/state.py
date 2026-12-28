@@ -34,13 +34,34 @@ class LiveState:
     #: ``issues[(def, subject)]``, present and recently cleared.
     issues: dict[tuple[str, int], CondMessage] = field(default_factory=dict)
     seen_seq: int = 0
+    _epoch: int | None = field(default=None, init=False)
 
     def apply(self, message: StreamMessage) -> bool:
         """Apply one message; ``True`` when it is a kind the state holds."""
         match message:
             case ObsMessage():
+                unit = self.units.get(message.unit)
+                if unit is not None and message.equipment_id != unit.equipment_id:
+                    return False
+                if message.seq is not None:
+                    epoch = message.seq >> 32
+                    if self._epoch is not None and self._epoch != epoch:
+                        self.readings.clear()
+                    self._epoch = epoch
+                    prior = self.reading(message.unit, message.key)
+                    # An equal sequence can still change freshness or status (9.7).
+                    if prior is not None and prior.seq is not None and prior.seq > message.seq:
+                        return False
                 self.readings.setdefault(message.unit, {})[message.key] = message
             case UnitMessage():
+                previous = self.units.get(message.addr)
+                # After a reach loss the next unit report can precede its readings.
+                # No observation made before the loss can establish power on recovery.
+                if previous is not None and (
+                    previous.equipment_id != message.equipment_id
+                    or (previous.reachable and not message.reachable)
+                ):
+                    self.readings.pop(message.addr, None)
                 self.units[message.addr] = message
             case ZoneMessage():
                 self.zones[message.id] = message
@@ -85,7 +106,7 @@ class LiveState:
         reading = self.zone_reading(zone_id, "mode")
         if reading is None:
             zone = self.zones.get(zone_id)
-            if zone is not None:
+            if zone is not None and not zone.shown:
                 reading = self.reading(zone.lead, "mode")
         return reading.word if reading is not None else None
 

@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import CONTROLLER, SerinConfigEntry, SerinCoordinator, unit_subject
-from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity
+from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity, current_reading
 from .readings import described_entities
 
 PARALLEL_UPDATES = 0
@@ -134,7 +134,9 @@ class SerinReadingBinary(SerinUnitEntity, BinarySensorEntity):
     @property
     @override
     def is_on(self) -> bool | None:
-        reading = self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        reading = current_reading(
+            self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        )
         return self.entity_description.is_on_fn(reading) if reading is not None else None
 
     @property
@@ -142,7 +144,7 @@ class SerinReadingBinary(SerinUnitEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         if self.entity_description.key != ReadingKey.FAULT:
             return None
-        reading = self.coordinator.data.state.reading(self.addr, ReadingKey.FAULT)
+        reading = current_reading(self.coordinator.data.state.reading(self.addr, ReadingKey.FAULT))
         return {"fault_code": reading.value if reading is not None and reading.value else None}
 
 

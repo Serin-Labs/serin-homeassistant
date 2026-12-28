@@ -33,7 +33,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from serin_mock import RunningMock
 
-from .conftest import HUB_ID, mock_hook, setup_entry, wait_for
+from .conftest import HUB_ID, mock_hook, report, setup_entry, wait_for
 
 PLATFORMS: list[str] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -207,6 +207,15 @@ async def test_values_follow_the_stream(
     await mock_hook(hub, "obs", {"unit": 51, "key": "oil_recovery", "value": "maybe"})
     await wait_for(lambda: state_of(hass, oil) == STATE_UNKNOWN)
     assert state_of(hass, superheat) == STATE_UNKNOWN
+
+    await report(hub, hub_entry, 51, "superheat", value="22", freshness="stale")
+    await report(hub, hub_entry, 51, "op_stage", value=" ")
+    await report(hub, hub_entry, 51, "oil_recovery", value="off", validity="suspect")
+    assert state_of(hass, superheat) == STATE_UNKNOWN
+    assert state_of(hass, stage) == STATE_UNKNOWN
+    assert state_of(hass, oil) == STATE_UNKNOWN
+    await report(hub, hub_entry, 51, "op_stage", value="normal")
+    assert state_of(hass, stage) == "normal"
 
     # An invalid reading is unknown (8.2).
     hub.controller.units[51].obs["op_stage"].value = "start"

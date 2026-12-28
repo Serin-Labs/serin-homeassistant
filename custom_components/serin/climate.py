@@ -21,7 +21,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN, MODE_FOLLOW_TIMEOUT
 from .coordinator import SerinConfigEntry, SerinCoordinator
-from .entity import SerinZoneEntity, serin_command
+from .entity import SerinZoneEntity, current_reading, serin_command
 
 PARALLEL_UPDATES = 1
 
@@ -93,13 +93,36 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
         super()._handle_coordinator_update()
 
     def _word(self, key: str) -> str | None:
-        reading = self.coordinator.data.state.zone_reading(self.zone_id, key)
+        reading = current_reading(self.coordinator.data.state.zone_reading(self.zone_id, key))
         return reading.word if reading is not None else None
 
     def _number(self, key: str) -> float | None:
-        reading = self.coordinator.data.state.zone_reading(self.zone_id, key)
+        reading = current_reading(self.coordinator.data.state.zone_reading(self.zone_id, key))
         number = reading.number if reading is not None else None
         return float(number) if number is not None else None
+
+    def _power(self) -> bool | None:
+        """Resolve declared power sources by observation order, then test freshness (8.2)."""
+        data = self.coordinator.data
+        shown = data.state.zone_shown(self.zone_id)
+        unit = data.common.units.get(shown)
+        if unit is None or not data.state.unit_available(shown):
+            return None
+        power = data.state.reading(shown, ReadingKey.POWER)
+        if any(
+            r.key == ReadingKey.OPERATION_ON and r.role == "power_report" for r in unit.readings
+        ):
+            report = data.state.reading(shown, ReadingKey.OPERATION_ON)
+            if report is not None:
+                if power is None:
+                    power = report
+                elif power.seq is None or report.seq is None or power.seq == report.seq:
+                    if current_reading(report) is None or report.is_on != power.is_on:
+                        return None
+                elif report.seq > power.seq:
+                    power = report
+        reading = current_reading(power)
+        return reading.is_on if reading is not None else None
 
     def _update_attrs(self) -> None:
         data = self.coordinator.data
@@ -117,12 +140,14 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
             modes.extend(HVAC_MODES[word] for word in mode.options)
         self._attr_hvac_modes = modes
 
-        mode_word = data.state.zone_mode(self.zone_id)
-        power_reading = data.state.zone_reading(self.zone_id, ReadingKey.POWER)
-        if power_reading is not None and power_reading.is_on is False:
-            self._attr_hvac_mode = HVACMode.OFF
-        else:
+        mode_word = self._word(ReadingKey.MODE)
+        powered = self._power()
+        if powered is None:
+            self._attr_hvac_mode = None
+        elif powered:
             self._attr_hvac_mode = MODE_READINGS.get(mode_word or "")
+        else:
+            self._attr_hvac_mode = HVACMode.OFF
 
         self._attr_min_temp, self._attr_max_temp = DEFAULT_MIN_TEMP, DEFAULT_MAX_TEMP
         setpoint = constraints.setpoint if constraints.offered(Kind.SETPOINT) else None

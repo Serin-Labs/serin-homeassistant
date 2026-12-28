@@ -47,7 +47,7 @@ from syrupy.assertion import SnapshotAssertion
 
 from serin_mock import RunningMock
 
-from .conftest import setup_entry, wait_for
+from .conftest import report, setup_entry, wait_for
 
 KITCHEN = "climate.kitchen"
 DEN = "climate.den_heat_pump"
@@ -73,8 +73,10 @@ async def test_snapshot(
     await snapshot_platform(hass, entity_registry, snapshot, single_entry.entry_id)
 
 
-async def test_hub_zones(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
+async def test_hub_zones(hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry) -> None:
     """Modes, ranges and options follow each zone's constraints."""
+    for key in ("mode", "fan", "vane", "target_temp"):
+        del hub.controller.units[2].obs[key]
     await setup_entry(hass, hub_entry, [Platform.CLIMATE])
     server_room = hass.states.get("climate.server_room")
     assert server_room is not None
@@ -100,6 +102,117 @@ async def test_hub_zones(hass: HomeAssistant, hub_entry: MockConfigEntry) -> Non
     assert (
         not bedroom_3.attributes[ATTR_SUPPORTED_FEATURES] & ClimateEntityFeature.TARGET_TEMPERATURE
     )
+
+    # The new shown member has not reported settings. Never borrow the lead's.
+    hub.controller.set_reach(1, "unreachable")
+    await wait_for(lambda: hub_entry.runtime_data.data.state.zone_shown("z1") == 2)
+    living = hass.states.get("climate.living_room")
+    assert living
+    assert living.state == "unknown"
+    assert not living.attributes[ATTR_SUPPORTED_FEATURES] & ClimateEntityFeature.TARGET_TEMPERATURE
+    for key in (ATTR_FAN_MODE, ATTR_SWING_MODE, ATTR_SWING_HORIZONTAL_MODE, ATTR_TEMPERATURE):
+        assert living.attributes.get(key) is None
+
+
+async def test_current_climate_evidence(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    for key in ("mode", "intake_temp", "fan", "target_temp", "vane"):
+        await report(hub, hub_entry, 4, key, freshness="stale")
+    state = hass.states.get(KITCHEN)
+    assert state
+    assert state.state == "unknown"
+    for key in ("current_temperature", ATTR_TEMPERATURE, ATTR_FAN_MODE, ATTR_SWING_MODE):
+        assert state.attributes.get(key) is None
+    assert not state.attributes[ATTR_SUPPORTED_FEATURES] & ClimateEntityFeature.TARGET_TEMPERATURE
+
+
+async def test_recovery_waits_for_power(
+    hass: HomeAssistant, single: RunningMock, single_entry: MockConfigEntry
+) -> None:
+    """An unmarked operation_on is thermostat activity, never power."""
+    unit = single.controller.units[1]
+    del unit.obs["power"]
+    single.controller.set_reading(1, "mode", "heat")
+    await setup_entry(hass, single_entry, [Platform.CLIMATE])
+    state = hass.states.get(DEN)
+    assert state
+    assert state.state == "unknown"
+    single.controller.set_reading(1, "power", "off")
+    await wait_for(lambda: hass.states.get(DEN).state == "off")  # type: ignore[union-attr]
+    await report(single, single_entry, 1, "operation_on", value="on")
+    state = hass.states.get(DEN)
+    assert state
+    assert state.state == "off"
+    single.controller.set_reading(1, "power", "on")
+    single.controller.publish(single.controller.msg_unit(unit))
+    await wait_for(lambda: hass.states.get(DEN).state == "heat")  # type: ignore[union-attr]
+    state = hass.states.get(DEN)
+    assert state
+    assert state.attributes["hvac_action"] == "heating"
+    # A reach change may precede asynchronous observations from the unit.
+    single.controller.publish({**single.controller.msg_unit(unit), "reach": "unreachable"})
+    await wait_for(lambda: hass.states.get(DEN).state == "unavailable")  # type: ignore[union-attr]
+    single.controller.publish({**single.controller.msg_unit(unit), "climate_action": "off"})
+    await report(single, single_entry, 1, "mode", value="heat")
+    state = hass.states.get(DEN)
+    assert state
+    assert state.state == "unknown"
+    await report(single, single_entry, 1, "power", value="off")
+    state = hass.states.get(DEN)
+    assert state
+    assert state.state == "off"
+    await report(single, single_entry, 1, "power", freshness="stale")
+    state = hass.states.get(DEN)
+    assert state
+    assert state.state == "unknown"
+
+
+async def test_power_reports_follow_observation_order(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """Choose the newer source before checking its validity, regardless of replay order."""
+    unit = hub.controller.units[4]
+    assert unit.readings
+    assert hub.controller.descriptions
+    hub.controller.descriptions.append(
+        {
+            "key": "operation_on",
+            "name": "Power (status report)",
+            "kind": "onoff",
+            "unit": "",
+            "quantity": "boolean",
+        }
+    )
+    unit.readings.append({"key": "operation_on", "polled": True, "role": "power_report"})
+    hub.controller.set_reading(4, "operation_on", "off")
+    # The status report can arrive before the register.
+    register = unit.obs.pop("power")
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+
+    def mode() -> str:
+        state = hass.states.get(KITCHEN)
+        assert state
+        return state.state
+
+    assert mode() == "off"
+    unit.obs["power"] = register
+    latest = (hub.controller.epoch << 32) | hub.controller.seq
+    await report(hub, hub_entry, 4, "power", value="on", seq=latest - 1)
+    assert mode() == "off"
+    await report(hub, hub_entry, 4, "power", value="on", seq=latest + 1)
+    assert mode() == "cool"
+    await report(hub, hub_entry, 4, "power", value="on", seq=latest + 1, freshness="stale")
+    assert mode() == "unknown"
+    await report(hub, hub_entry, 4, "operation_on", value="off", seq=latest + 2)
+    assert mode() == "off"
+    await report(hub, hub_entry, 4, "power", value="on", seq=latest + 2)
+    assert mode() == "unknown"
+    await report(hub, hub_entry, 4, "power", value="on", seq=None)
+    assert mode() == "unknown"
+    await report(hub, hub_entry, 4, "power", value="off", seq=None)
+    assert mode() == "off"
 
 
 async def test_commands(hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry) -> None:

@@ -117,7 +117,8 @@
       "required": ["key", "polled"],
       "properties": {
         "key": {"type": "string", "minLength": 1},
-        "polled": {"type": "boolean"}
+        "polled": {"type": "boolean"},
+        "role": {"type": "string", "description": "power_report on operation_on declares a second power source"}
       }
     },
     "range": {

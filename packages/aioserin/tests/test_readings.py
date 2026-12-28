@@ -75,6 +75,17 @@ def test_hub_descriptions_and_unit_lists() -> None:
     assert READING_KEYS & set(common.readings) >= {"intake_temp", "compressor_hz", "power"}
 
 
+def test_power_report_role() -> None:
+    doc = wire_common("hub")
+    unit = doc["units"][0]
+    data = {"key": "operation_on", "polled": True}
+    unit["readings"] = [data]
+    for role in (None, 42, "future", "power_report"):
+        data["role"] = role
+        parsed = CommonDocument.parse(doc).units[1].readings[0]
+        assert parsed.role == ("power_report" if role == "power_report" else None)
+
+
 def test_a_controller_that_sends_none_has_none() -> None:
     common = CommonDocument.parse(wire_common("single"))
     assert common.readings == {}

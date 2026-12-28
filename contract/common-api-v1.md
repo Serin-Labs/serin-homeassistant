@@ -714,6 +714,7 @@ carry, each with `polled`.
 |---|---|---|---|
 | `key` | string | req | a key of the top-level `readings` |
 | `polled` | boolean | req | `true` when the controller reads this key from this unit as it is set up now; `false` for a key that only a poll group reads while that group is off |
+| `role` | string | opt | `power_report` marks this unit's `operation_on` as a second report of the power setting (section 8). Ignore absent, malformed and unknown roles. |
 
 Rules:
 
@@ -772,7 +773,7 @@ ignores it.
 | `vane` | indoor | a word of 7.5's `vane` row | the vertical vane setting |
 | `hvane` | indoor | a word of 7.5's `hvane` row | the horizontal vane setting |
 | `intake_temp` | indoor | number | room temperature, °C |
-| `operation_on` | indoor | `on`, `off` | the unit is conditioning now (its thermostat is on) |
+| `operation_on` | indoor | `on`, `off` | the unit is conditioning now (its thermostat is on), except when this unit explicitly declares `role: "power_report"` (§7.7) |
 | `fault` | indoor, outdoor | text | the fault code the unit reports, as text; `""` when it reports none |
 | `filter_sign` | indoor | `on`, `off` | the filter sign is lit |
 | `ambient_temp` | outdoor, or the one unit | number | outdoor air temperature, °C |
@@ -808,8 +809,16 @@ Two facts about a unit are not readings. They are members of the stream's
 
 - A unit that is not `reachable` makes its entities unavailable, except its
   issue entities (section 11).
-- A reading whose `validity` is `invalid` is unknown.
-- A `stale` reading is the last value, shown as such.
+- Show a reading as current only with `validity` equal to `valid` and
+  `freshness` equal to `current`. Otherwise show unknown. A blank `enum`
+  word is unknown. The empty fault code still means clear.
+- Show an active mode only for a reachable member with current power On.
+  Read power from `power` alone unless the unit declares `operation_on`
+  as a `power_report`. With both sources, select the newer observation
+  by `seq` within the same equipment identity and controller epoch **before**
+  testing validity and freshness. If they cannot be ordered, use a value
+  only if both are current and agree. A new epoch or equipment identity
+  discards previous evidence. Read the action from `climate_action` alone.
 - A zone shows the readings of its `shown` unit (9.5); a zone whose
   `shown` is `0` has no reachable member.
 
@@ -987,15 +996,18 @@ One reading.
 | `freshness` | string | req | `current`, `stale` or `unknown` |
 | `validity` | string | req | `valid`, `suspect`, `invalid` or `unknown` |
 | `status` | string | req | `down` (unit unreachable), `unknown`, `stale` or `ok`, in that precedence |
-| `seq`, `obs_time_us`, `validity_reason`, `provenance`, `time_status`, `time_epoch_s` | | opt | serin-multi's members |
+| `seq` | integer | opt | observation order within a controller epoch, encoded as (epoch × 2³²) + counter. The stream message number `n` orders delivery only. |
+| `obs_time_us`, `validity_reason`, `provenance`, `time_status`, `time_epoch_s` | | opt | serin-multi's members |
 
 **Settled here (S20):** the required set above is what a client needs to
 show a value honestly; serin-multi's other members are optional in the
 Common API.
 
-The stream sends only readings the controller holds. Nothing is sent when
+The stream excludes readings restored from storage. Nothing is sent when
 a reading goes away (but see `fault`, section 8). A reading is sent again
-when its `freshness` or `status` changes.
+when its `freshness` or `status` changes, even at the same `seq`.
+A client ignores a malformed `seq` and never compares sequence numbers
+across epochs.
 
 ```json
 {"t":"obs","n":57,"unit":3,"equipment_id":3,"key":"intake_temp","value":"22.5","age_us":132236,"freshness":"current","validity":"valid","status":"ok"}

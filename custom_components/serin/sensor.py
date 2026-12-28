@@ -4,7 +4,7 @@ section 8) and the described ones that are not on or off (7.7)."""
 from dataclasses import dataclass
 from typing import override
 
-from aioserin import DescribedReading, ObsMessage, ReadingKey, ReadingKind, Unit, Validity
+from aioserin import DescribedReading, ObsMessage, ReadingKey, ReadingKind, Unit
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
-from .entity import SerinReadingEntity, SerinUnitEntity
+from .entity import SerinReadingEntity, SerinUnitEntity, current_reading
 from .readings import described_entities, sensor_meta
 
 PARALLEL_UPDATES = 0
@@ -125,7 +125,9 @@ class SerinSensor(SerinUnitEntity, SensorEntity):
 
     @property
     def _reading(self) -> ObsMessage | None:
-        return self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        return current_reading(
+            self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        )
 
     @property
     def native_value(self) -> float | None:
@@ -144,8 +146,8 @@ class SerinDescribedSensor(SerinReadingEntity, SensorEntity):
         self, coordinator: SerinCoordinator, unit: Unit, reading: DescribedReading
     ) -> None:
         super().__init__(coordinator, unit, reading)
-        self._numeric = reading.description.kind is ReadingKind.NUMBER
-        if self._numeric:
+        self._kind = reading.description.kind
+        if self._kind is ReadingKind.NUMBER:
             meta = sensor_meta(reading)
             self._scale = meta.scale
             self._attr_device_class = meta.device_class
@@ -158,9 +160,9 @@ class SerinDescribedSensor(SerinReadingEntity, SensorEntity):
     def native_value(self) -> float | str | None:
         """The reading; unknown with no value yet or when invalid (7.7, 8.2)."""
         reading = self._reading
-        if reading is None or reading.validity is Validity.INVALID:
+        if reading is None or (self._kind is ReadingKind.ENUM and not reading.value.strip()):
             return None
-        if not self._numeric:
+        if self._kind is not ReadingKind.NUMBER:
             return reading.value
         number = reading.number
         return float(number * self._scale) if number is not None else None
