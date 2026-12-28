@@ -874,7 +874,8 @@ when it refuses the connection.
 | `1012` | `restart` | the controller is restarting | reconnect (9.10) |
 | `1001` | `shutdown` | the controller is shutting down | reconnect (9.10) |
 | `1011` | `internal` | a controller bug | reconnect (9.10) |
-| `4000`, `4001` | `resnapshot-required`, `snapshot-superseded` | resume only | reconnect (9.10) |
+| `4000` | `resnapshot-required` | resume failure, live ring gap or withdrawal of a previously delivered discovery reading | reconnect for a fresh snapshot (9.10) |
+| `4001` | `snapshot-superseded` | resume only | reconnect (9.10) |
 
 A controller closes a client that has not taken a message for about one
 second without a close frame (the client sees `1006`).
@@ -1022,8 +1023,11 @@ One reading.
 show a value honestly; serin-multi's other members are optional in the
 Common API.
 
-The stream excludes readings restored from storage. Nothing is sent when
-a reading goes away (but see `fault`, section 8). A reading is sent again
+The stream excludes readings restored from storage. A disappearing reading
+has no `obs` removal delta (see also `fault`, section 8). When discovery
+withdraws a reading already sent to a client, serin-multi can close with
+`4000`. The client rebuilds its readings from the fresh replay and drops
+values absent from that replay. A reading is sent again
 when its `freshness` or `status` changes, even at the same `seq`.
 A client ignores a malformed `seq` and never compares sequence numbers
 across epochs.
