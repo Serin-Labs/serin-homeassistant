@@ -583,9 +583,24 @@ class CommonDocument:
     def zone(self, zone_id: str) -> Zone | None:
         return self.zones.get(zone_id)
 
-    def unit_for_subject(self, subject: int) -> Unit | None:
-        """The unit an issue's ``subject`` names: its ``addr`` (S28)."""
-        return self.units.get(subject) if subject else None
+    def unit_for_subject(self, subject: int, subject_kind: str | None = None) -> Unit | None:
+        """Resolve a unit issue without guessing between conflicting v1 subjects (S28)."""
+        if not subject:
+            return None
+        address = self.units.get(subject)
+        if subject_kind == "addr":
+            return address
+        if subject_kind not in (None, "equipment_id"):
+            return None
+        matches = [unit for unit in self.units.values() if unit.equipment_id == subject]
+        if len(matches) > 1:
+            return None
+        equipment = matches[0] if matches else None
+        if subject_kind == "equipment_id" or address is None:
+            return equipment
+        # An unmarked v1 subject normally names an address. Older M-NET
+        # firmware sent the equipment identity in this same field.
+        return address if equipment is None or equipment is address else None
 
     @staticmethod
     def parse(value: Any) -> CommonDocument:
@@ -732,12 +747,13 @@ class CondMessage(StreamMessage):
     """``cond``: one issue (contract 9.8, 11)."""
 
     def_: str
-    #: ``0`` for the controller, else the unit's ``addr`` (S28).
+    #: Original numeric subject to use when clearing this issue (S28).
     subject: int
     state: str
     occurrence_id: int
     #: On ``unit_fault_recorded`` while the controller holds the evidence (S22).
     fault_code: str | None = None
+    subject_kind: str | None = None
 
     @property
     def present(self) -> bool:
@@ -864,6 +880,7 @@ def parse_message(data: Any, *, received: float | None = None) -> StreamMessage:
             state=_str(doc, "state", what),
             occurrence_id=_int(doc, "occurrence_id", what),
             fault_code=code if isinstance(code, str) else None,
+            subject_kind=_str(doc, "subject_kind", what) if "subject_kind" in doc else None,
         )
     if t == "seen":
         return SeenMessage(**base, seen_seq=_int(doc, "seen_seq", what))

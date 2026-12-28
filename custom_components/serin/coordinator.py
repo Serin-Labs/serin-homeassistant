@@ -375,7 +375,10 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             case ZoneMessage(id=zone_id):
                 self._notify(zone_subject(zone_id))
             case CondMessage(def_=definition, subject=subject) if definition in ISSUE_DEFS:
-                self._notify(CONTROLLER if subject == 0 else unit_subject(subject))
+                if subject == 0:
+                    self._notify(CONTROLLER)
+                elif unit := self.data.common.unit_for_subject(subject, message.subject_kind):
+                    self._notify(unit_subject(unit.addr))
             case DeviceMessage():
                 self._update_registry()
                 self._notify(CONTROLLER)

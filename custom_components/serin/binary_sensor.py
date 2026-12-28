@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, override
 
-from aioserin import IssueDef, ObsMessage, ReadingKey, Unit
+from aioserin import CondMessage, IssueDef, ObsMessage, ReadingKey, Unit
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -192,19 +192,25 @@ class SerinIssue(SerinEntity, BinarySensorEntity):
         self._attr_device_info = self._device_info(identifier)
         self.entity_description = description
 
+    def _issue(self) -> CondMessage | None:
+        data = self.coordinator.data
+        definition = self.entity_description.key
+        if self.subject_addr == 0:
+            return data.state.issue(definition, 0)
+        return data.state.unit_issue(data.common, definition, self.subject_addr)
+
     @property
     @override
     def is_on(self) -> bool:
-        return self.coordinator.data.state.issue_present(
-            self.entity_description.key, self.subject_addr
-        )
+        issue = self._issue()
+        return issue is not None and issue.present
 
     @property
     @override
     def extra_state_attributes(self) -> dict[str, Any] | None:
         if self.entity_description.key != IssueDef.UNIT_FAULT_RECORDED:
             return None
-        issue = self.coordinator.data.state.issue(self.entity_description.key, self.subject_addr)
+        issue = self._issue()
         # The code is absent once the controller no longer holds the evidence (S22).
         code = issue.fault_code if issue is not None and issue.present else None
         return {"fault_code": code}

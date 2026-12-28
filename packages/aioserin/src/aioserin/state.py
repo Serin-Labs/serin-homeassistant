@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from .const import IssueDef, Reach
 from .models import (
+    CommonDocument,
     CondMessage,
     DeviceMessage,
     ObsMessage,
@@ -112,6 +113,19 @@ class LiveState:
 
     def issue(self, definition: str, subject: int) -> CondMessage | None:
         return self.issues.get((definition, subject))
+
+    def unit_issue(self, common: CommonDocument, definition: str, addr: int) -> CondMessage | None:
+        """Look up an issue against the current census, keeping the wire subject intact."""
+        unit = common.unit(addr)
+        if unit is None:
+            return None
+        for issue in self.issues.values():
+            if (
+                issue.def_ == definition
+                and common.unit_for_subject(issue.subject, issue.subject_kind) is unit
+            ):
+                return issue
+        return None
 
     def issue_present(self, definition: str, subject: int) -> bool:
         issue = self.issues.get((definition, subject))

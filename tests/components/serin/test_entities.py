@@ -184,6 +184,49 @@ async def test_issue_entities(
     assert state_of(hass, "binary_sensor.kitchen_unit_unreachable") == STATE_ON
 
 
+@pytest.mark.parametrize("address", [1, 2], ids=["replacement", "moved"])
+async def test_issue_after_replacement(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    address: int,
+) -> None:
+    """Replay, material changes and clear keep the original equipment subject."""
+    controller = hub.controller
+    controller.units[1].equipment_id = 257
+    controller.units[address].equipment_id = 256
+    definition = "unit_fault_recorded"
+    controller.raise_issue(definition, 1, "1102", subject_kind="equipment_id")
+    await setup_entry(hass, hub_entry, [Platform.BINARY_SENSOR])
+    entity_id = entity_registry.async_get_entity_id(
+        Platform.BINARY_SENSOR, DOMAIN, f"{HUB_ID}_u256_{definition}"
+    )
+    assert entity_id is not None
+    assert state_of(hass, entity_id) == STATE_OFF
+    controller.raise_issue(definition, 256, "6607", subject_kind="equipment_id")
+    await wait_for(lambda: state_of(hass, entity_id) == STATE_ON)
+
+    def recorded_code() -> str | None:
+        state = hass.states.get(entity_id)
+        assert state is not None
+        code = state.attributes["fault_code"]
+        assert isinstance(code, str | None)
+        return code
+
+    assert recorded_code() == "6607"
+    assert controller.clear_issue(definition, 1)
+    issue = controller.issues[(definition, 256)]
+    issue.fault_code = "7102"
+    controller.publish(controller.msg_cond(issue))
+    await wait_for(lambda: recorded_code() == "7102")
+    await mock_hook(hub, "obs", {"unit": address, "key": "fault", "value": "1102"})
+    assert recorded_code() == "7102"
+    await hub_entry.runtime_data.controller.clear_issue(definition, 256)
+    await wait_for(lambda: state_of(hass, entity_id) == STATE_OFF)
+    assert recorded_code() is None
+
+
 async def test_filter_reset(
     hass: HomeAssistant,
     hub: RunningMock,

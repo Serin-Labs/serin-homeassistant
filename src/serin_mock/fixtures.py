@@ -87,8 +87,9 @@ def expand(raw: JSON) -> JSON:
             raise FixtureError(f"unit {unit['addr']} lists undescribed keys {sorted(missing)}")
     addrs = {u["addr"] for u in units}
     for issue in data.get("issues", []):
+        if issue.get("subject_kind") == "equipment_id":
+            continue  # A recorded fault may still name departed equipment (S28).
         if issue["def"] != "bus_down" and issue["subject"] not in addrs:
-            # S28: a unit issue's subject is the unit's addr, not its equipment_id.
             raise FixtureError(f"issue {issue['def']} names subject {issue['subject']}, no addr")
     for unit in units:
         zid = unit.get("zone_id")

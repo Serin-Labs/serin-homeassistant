@@ -73,6 +73,17 @@ with one unit is one device.
 A unit shows only the readings it sends. Power and energy sensors show for
 units that send them.
 
+**Recorded fault** shows an issue the controller has recorded. Current
+M-NET firmware has no live fault source for opening a new issue. An old
+malfunction log is historical and cannot open one. An off state or an
+empty list of issues does not establish that the unit is healthy.
+
+When equipment moves or is replaced, use firmware that identifies the
+subject of each issue. Older firmware can send an address or an equipment
+number without saying which. If those numbers identify different units,
+the integration leaves the issue unassigned. An old equipment number
+that now names only a reused address can still be mistaken for that address.
+
 ### Service readings
 
 A controller can also describe the other readings that it decodes from each

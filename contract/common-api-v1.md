@@ -1033,7 +1033,8 @@ watermark sends `0`. A client of this API need not use it.
 | Member | Type | | Meaning |
 |---|---|---|---|
 | `def` | string | req | the definition (section 11) |
-| `subject` | integer | req | the subject: `0` for the controller, else a unit's bus address, `addr` (11.1) |
+| `subject` | integer | req | `0` for the controller, otherwise a unit subject (11.1) |
+| `subject_kind` | string | opt | `addr` or `equipment_id` on unit issues (11.1). Omit for the controller |
 | `state` | string | req | `present` or `cleared` |
 | `occurrence_id` | integer | req | which activation of this issue; it changes when the issue comes back |
 | `fault_code` | string | opt | on a `unit_fault_recorded` issue: the recorded fault code, as text. Absent when the controller no longer holds the evidence of the record |
@@ -1348,12 +1349,20 @@ other definition.
 | `unit_unreachable` | a unit | the unit stopped answering |
 | `unit_fault_recorded` | a unit | the unit recorded a fault. `fault_code` carries it while the controller holds the evidence (9.8). It stays until it is cleared (11.3) or the unit's input changes |
 
-**Settled here (S28).** A unit subject is the unit's bus address, `addr`.
-serin-multi's conditions mark each unit definition "subject is a unit
-address", and its REST routes and stream send that. A client joins the
-`addr` to the unit's `equipment_id` through `GET /api/v1/common` (7.3), as
-it does for readings. (An earlier draft of this text said
-`equipment_id`; that was wrong.)
+**Unit subjects (S28).** A producer can mark its existing numeric unit
+subject with `subject_kind`. Join `addr` to the unit's address and
+`equipment_id` to its equipment identity in `GET /api/v1/common` (7.3).
+Use the same join for replay and live changes. A recorded fault can outlive
+the unit. Keep an unmatched equipment subject separate from a replacement
+at the same address. A unit that moves keeps its equipment identity.
+
+An unmarked v1 subject normally names an address. Earlier M-NET firmware
+sent an equipment identity in that field. Use a unique match when the
+current units agree or only one interpretation matches. If the two point
+to different units, or the kind is unknown, leave the issue unresolved.
+The census alone cannot distinguish an old, departed equipment identity
+from a reused address. Producers should mark unit subjects to remove this
+ambiguity.
 
 The issue's title and text are the client's own translations keyed by
 `def`. The API sends no text for them. An issue entity follows only the
@@ -1367,8 +1376,8 @@ unreachable.
 ### 11.3 Clearing an issue
 
 `POST /api/v1/conditions/{def}/{subject}/clear`, no body, scope `respond`.
-`{subject}` is the `cond` message's `subject`: `0`, or a unit's `addr`
-(S28).
+Copy the original numeric `subject` from the `cond` message into the URL,
+including for an equipment identity (S28).
 
 | Status | Body or type | Meaning |
 |---|---|---|
@@ -1452,7 +1461,7 @@ S32 added, when the design made the static read a static view
 | S25 | 10.3 | `mode` to an off member powers it on first |
 | S26 | 10.4 | a well-formed but unacceptable value is admitted and ends `bad_arg`; only a malformed one is `400` |
 | S27 | 10.6 | the raise rule for `ns_reason` words the design did not map |
-| S28 | 11.1 | a unit issue's subject is its `addr`; the client joins it to `equipment_id` through the static read. Corrected 2026-12-19 after serin-multi #2049 (an earlier draft said `equipment_id`) |
+| S28 | 11.1 | an optional `subject_kind` distinguishes a unit's `addr` from its `equipment_id`. The v1 address convention of 2026-12-19 and older unmarked M-NET equipment subjects coexist |
 | S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as posted |
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |

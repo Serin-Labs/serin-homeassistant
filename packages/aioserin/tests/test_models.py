@@ -96,6 +96,56 @@ def test_hub_document() -> None:
     assert doc.unit_for_subject(0) is None
 
 
+def test_issue_subjects_follow_equipment() -> None:
+    wire = wire_common("hub")
+    wire["units"][0]["equipment_id"] = 256
+    common = CommonDocument.parse(wire)
+    assert common.unit_for_subject(7) is common.units[7]  # v1 address-only producer
+    assert common.unit_for_subject(256) is common.units[1]  # older M-NET equipment subject
+    assert common.unit_for_subject(1, "equipment_id") is None  # departed
+    assert common.unit_for_subject(0, "equipment_id") is None
+    assert common.unit_for_subject(1, "unknown") is None
+    state = LiveState()
+    definition = "unit_fault_recorded"
+    row = {
+        "t": "cond",
+        "n": 1,
+        "def": definition,
+        "state": "present",
+        "subject": 1,
+        "subject_kind": "equipment_id",
+        "occurrence_id": 42,
+        "fault_code": "1102",
+    }
+    state.apply(parse_message(row))
+    assert state.unit_issue(common, definition, 1) is None
+    assert state.unit_issue(common, definition, 99) is None
+    state.apply(
+        parse_message({**row, "n": 2, "subject": 256, "occurrence_id": 43, "fault_code": "6607"})
+    )
+    issue = state.unit_issue(common, definition, 1)
+    assert issue is not None
+    assert issue.fault_code == "6607"
+    assert issue.subject == 256
+    assert issue.subject_kind == "equipment_id"
+    assert state.issue(definition, 1) is not issue
+
+    # Reassign both addresses without changing either original subject.
+    wire["units"][0]["equipment_id"] = 257
+    wire["units"][1]["equipment_id"] = 256
+    moved = CommonDocument.parse(wire)
+    assert state.unit_issue(moved, definition, 1) is None
+    assert state.unit_issue(moved, definition, 2) is issue
+    wire["units"][1]["equipment_id"] = 1
+    collision = CommonDocument.parse(wire)
+    assert collision.unit_for_subject(1) is None
+    assert collision.unit_for_subject(1, "addr") is collision.units[1]
+    assert collision.unit_for_subject(1, "equipment_id") is collision.units[2]
+    wire["units"][0]["equipment_id"] = 1
+    duplicate = CommonDocument.parse(wire)
+    assert duplicate.unit_for_subject(1, "equipment_id") is None
+
+
 def test_constraints_of_a_unit() -> None:
     doc = CommonDocument.parse(wire_common("hub"))
     constraints = doc.units[1].constraints

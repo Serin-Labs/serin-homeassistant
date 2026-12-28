@@ -93,6 +93,7 @@ class Issue:
     active_since_us: int
     fault_code: str | None = None
     cleared_at_us: int | None = None
+    subject_kind: str | None = None
 
 
 Value = str | dict[str, str]  # a dict only for setpoint_band, of decimal text (R8)
@@ -257,6 +258,7 @@ class Controller:
                 occurrence_id=i["occurrence_id"],
                 active_since_us=0,
                 fault_code=i.get("fault_code"),
+                subject_kind=i.get("subject_kind"),
                 cleared_at_us=0 if i["state"] == "cleared" else None,
             )
             self.issues[(issue.def_, issue.subject)] = issue
@@ -490,6 +492,8 @@ class Controller:
             msg["cleared_at_us"] = issue.cleared_at_us
         if issue.fault_code is not None:
             msg["fault_code"] = issue.fault_code
+        if issue.subject_kind is not None:
+            msg["subject_kind"] = issue.subject_kind
         msg["operator_clear"] = issue.def_ == "unit_fault_recorded"
         return msg
 
@@ -594,7 +598,7 @@ class Controller:
         if unit.zone_id:
             self.publish(self.msg_zone(self.zones[unit.zone_id]))
         if reach == "unreachable":
-            self.raise_issue("unit_unreachable", unit.addr)  # S28: a unit subject is its addr
+            self.raise_issue("unit_unreachable", unit.addr)  # S28 legacy address producer
         elif reach == "reachable":
             self.clear_issue("unit_unreachable", unit.addr)
         self.static_changed(before, unit)
@@ -613,7 +617,14 @@ class Controller:
             for addr in self.units:
                 self.set_reach(addr, "reachable")
 
-    def raise_issue(self, def_: str, subject: int, fault_code: str | None = None) -> None:
+    def raise_issue(
+        self,
+        def_: str,
+        subject: int,
+        fault_code: str | None = None,
+        *,
+        subject_kind: str | None = None,
+    ) -> None:
         old = self.issues.get((def_, subject))
         if old and old.state == "present":
             return
@@ -624,6 +635,7 @@ class Controller:
             occurrence_id=(old.occurrence_id + 1) if old else 1,
             active_since_us=self.now_us(),
             fault_code=fault_code,
+            subject_kind=subject_kind,
         )
         self.issues[(def_, subject)] = issue
         self.publish(self.msg_cond(issue))
