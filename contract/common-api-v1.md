@@ -717,7 +717,7 @@ carry, each with `polled`.
 | `name` | string | opt | English name for this unit alone. A missing, blank or malformed value leaves the top-level name in force. |
 | `poll_controlled` | boolean | opt | `true` only if configured detailed polling groups are the sole source for this unit's reading. `polled` then says whether any such group is scheduled. A temporary pause leaves this unchanged. |
 | `presentation` | string | opt | `normal`, `conditional` or `service_only`. Absence or an unknown word preserves the original enablement rules. |
-| `role` | string | opt | `power_report` marks this unit's `operation_on` as a second report of the power setting (section 8). Ignore absent, malformed and unknown roles. |
+| `role` | string | opt | `power_report` marks this unit's `operation_on` as a second report of the power setting (section 8). `running` marks a described `onoff` reading as actual activity of a component. Ignore absent, malformed and unknown roles. |
 
 Rules:
 
@@ -750,6 +750,10 @@ Rules:
 **How the Home Assistant integration shows them (informative).** One
 diagnostic entity for each described key of each unit: a binary sensor for
 `onoff`, a sensor otherwise; an `enum` or `text` reading is a text sensor.
+An `onoff` reading with `role: "running"` gets the running device class.
+For example, a controller can report `compressor_running` from its
+compressor frequency. The client uses the activity observation itself
+and its freshness and validity, even when frequency is also available.
 For `normal` readings and older producers, the integration enables a new
 entity when `polled` is `true`. A `conditional` reading also needs a current,
 valid observation showing support before first automatic enablement.

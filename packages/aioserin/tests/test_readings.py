@@ -138,6 +138,27 @@ def test_power_report_role() -> None:
         assert parsed.role == ("power_report" if role == "power_report" else None)
 
 
+def test_running_role_is_per_unit() -> None:
+    doc = wire_common("hub")
+    outdoor = next(u for u in doc["units"] if u["addr"] == 51)
+    field = {"key": "pump_active", "polled": True, "role": "running"}
+    outdoor["readings"] = [field]
+    sibling = next(u for u in doc["units"] if u["addr"] == 52)
+    sibling["readings"] = [{**field, "role": "other"}]
+    doc["readings"].append(
+        {
+            "key": "pump_active",
+            "name": "Pump running",
+            "kind": "onoff",
+            "unit": "",
+            "quantity": "boolean",
+        }
+    )
+    common = CommonDocument.parse(doc)
+    assert common.described(51)[0].role == "running"
+    assert common.described(52)[0].role is None
+
+
 def test_a_controller_that_sends_none_has_none() -> None:
     common = CommonDocument.parse(wire_common("single"))
     assert common.readings == {}

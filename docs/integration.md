@@ -63,7 +63,7 @@ Home Assistant.
 | The controller | Firmware update (shows the installed and the offered version), **Bus down** problem |
 | Each zone | Climate entity |
 | Each indoor unit | Room temperature, **Filter**, **Fault**, **Power (status report)** or **Running** (disabled by default), **Reset filter sign** button when supported, **Unit unreachable** and **Recorded fault** problems |
-| Each outdoor unit | Outdoor air temperature, compressor frequency, **Fault**, **Unit unreachable** and **Recorded fault** problems |
+| Each outdoor unit | Outdoor air temperature, compressor frequency, **Compressor running**, **Compressor operating hours** when supported, **Fault**, **Unit unreachable** and **Recorded fault** problems |
 
 A zone with one indoor unit is one device that holds the climate entity
 and the unit's entities. A zone with more than one unit is a device for the
@@ -77,12 +77,22 @@ On M-NET, update both the controller and the integration to see **Power
 (status report)**. The controller identifies this as a second power report.
 The climate entity uses the newer power reading. Older firmware leaves this
 reading labeled **Running**, and the climate entity uses the primary power
-reading alone. The status report cannot tell you whether the compressor
-is running. Use a fresh **Compressor frequency** above zero to
-check compressor activity. **Outdoor unit mode** shows the mode. The
-older **Outdoor unit running** flag can read Off during heating.
-**Thermostat demand** tells you whether the indoor unit is calling for
-conditioning.
+reading alone. **Thermostat demand** tells you whether the indoor unit
+is calling for conditioning. **Outdoor unit mode** shows the mode.
+
+On M-NET, **Compressor running** appears on the outdoor unit once
+the controller reports a current, valid activity reading. A positive
+compressor frequency means On and zero means Off. Missing, stale or
+invalid readings then show as unknown.
+With older firmware, check **Compressor frequency** directly. The indoor
+power setting cannot tell you whether the compressor is running. The
+older **Outdoor unit running** flag can read Off during heating. It
+remains a separate service reading with its own history.
+
+**Compressor operating hours** shows the counter the outdoor unit reports.
+Home Assistant enables it by default once the controller is set to read
+it and receives a current, valid value. Zero is a valid count. If the
+reading later expires, the sensor shows unknown.
 
 **Recorded fault** shows an issue the controller has recorded. Current
 M-NET firmware has no live fault source for opening a new issue. An old

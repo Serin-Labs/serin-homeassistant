@@ -166,6 +166,15 @@ class SerinDescribedBinary(SerinReadingEntity, BinarySensorEntity):
 
     @property
     @override
+    def device_class(self) -> BinarySensorDeviceClass | None:
+        """The unit can declare activity independently of its English label (7.7)."""
+        item = self.coordinator.described.get((self.addr, self.key))
+        if item is not None and item.reading.role == "running":
+            return BinarySensorDeviceClass.RUNNING
+        return None
+
+    @property
+    @override
     def is_on(self) -> bool | None:
         reading = self._reading
         return reading.is_on if reading is not None else None

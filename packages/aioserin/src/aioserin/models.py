@@ -369,7 +369,7 @@ class UnitReading:
             polled=polled is True,
             # A missing or malformed schedule cannot authorize a reverse transition.
             poll_controlled=value.get("poll_controlled") is True and isinstance(polled, bool),
-            role=role if role == "power_report" else None,
+            role=role if role in ("power_report", "running") else None,
             name=name.strip() if isinstance(name, str) and name.strip() else None,
             presentation=presentation
             if presentation in ("normal", "conditional", "service_only")
@@ -385,6 +385,7 @@ class DescribedReading:
     polled: bool
     presentation: str | None = None
     poll_controlled: bool = False
+    role: str | None = None
 
     @property
     def key(self) -> str:
@@ -583,7 +584,11 @@ class CommonDocument:
                 description = replace(description, name=reading.name)
             result.append(
                 DescribedReading(
-                    description, reading.polled, reading.presentation, reading.poll_controlled
+                    description,
+                    reading.polled,
+                    presentation=reading.presentation,
+                    poll_controlled=reading.poll_controlled,
+                    role=reading.role,
                 )
             )
         return tuple(result)

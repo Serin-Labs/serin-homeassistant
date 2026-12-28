@@ -13,6 +13,7 @@ import pytest
 from aioserin import DescribedReading, Quantity, ReadingDescription, ReadingKind
 from custom_components.serin.const import DOMAIN
 from custom_components.serin.readings import NAMED_KEYS, sensor_meta
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
@@ -236,6 +237,129 @@ async def test_values_follow_the_stream(
     await mock_hook(hub, "reach", {"unit": 51})
     await wait_for(lambda: state_of(hass, superheat) == STATE_UNAVAILABLE)
     assert state_of(hass, oil) == STATE_UNAVAILABLE
+
+
+async def test_compressor_running(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Use the controller's activity report independently of frequency and the old flag."""
+    controller = hub.controller
+    key = "compressor_running"
+    for field, label in ((key, "Compressor running"), ("outdoor_running", "Outdoor unit running")):
+        controller.add_described(
+            51, field, True, {"name": label, "kind": "onoff", "quantity": "boolean", "unit": ""}
+        )
+    rows = controller.units[51].readings
+    assert rows
+    activity = next(item for item in rows if item["key"] == key)
+    activity.update(role="running", presentation="conditional")
+    legacy = next(item for item in rows if item["key"] == "outdoor_running")
+    legacy["presentation"] = "service_only"
+    controller.set_reading(51, "outdoor_running", "OFF")
+    await setup_entry(hass, hub_entry, PLATFORMS)
+
+    old = registry_entry(entity_registry, "u51", "outdoor_running", Platform.BINARY_SENSOR)
+    assert old.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert old.original_device_class is None
+    # A fresh 62 Hz reading alone cannot discover an activity sensor.
+    assert entity_id_of(entity_registry, "u51", key, Platform.BINARY_SENSOR) is None
+    assert entity_id_of(entity_registry, "u52", key, Platform.BINARY_SENSOR) is None
+    controller.set_reading(51, key, "")
+    await wait_for(lambda: hub_entry.runtime_data.data.state.reading(51, key) is not None)
+    await report(hub, hub_entry, 51, key, value="ON", freshness="stale")
+    assert entity_id_of(entity_registry, "u51", key, Platform.BINARY_SENSOR) is None
+
+    # Off is evidence of support, even as the very first usable value.
+    controller.set_reading(51, "compressor_hz", "0")
+    controller.set_reading(51, key, "off")
+    await wait_for(
+        lambda: entity_id_of(entity_registry, "u51", key, Platform.BINARY_SENSOR) is not None
+    )
+    await hass.async_block_till_done()
+    running = registry_entry(entity_registry, "u51", key, Platform.BINARY_SENSOR)
+    assert is_described(running)
+    assert running.disabled_by is None
+    assert running.original_name == "Compressor running"
+    assert running.original_device_class == BinarySensorDeviceClass.RUNNING
+    assert state_of(hass, running.entity_id) == STATE_OFF
+    await report(hub, hub_entry, 51, key, validity="invalid")
+    assert state_of(hass, running.entity_id) == STATE_UNKNOWN
+
+    controller.set_reading(51, "compressor_hz", "1")
+    controller.set_reading(51, key, "ON")
+    await wait_for(lambda: state_of(hass, running.entity_id) == STATE_ON)
+    await report(hub, hub_entry, 51, key, freshness="stale")
+    assert state_of(hass, running.entity_id) == STATE_UNKNOWN
+    controller.set_reach(51, "unreachable")
+    await wait_for(lambda: state_of(hass, running.entity_id) == STATE_UNAVAILABLE)
+
+    # Older firmware may omit the role. Preserve the entity as an ordinary on/off reading.
+    del activity["role"]
+    controller.readings_changed()
+    await wait_for(lambda: hub_entry.runtime_data.data.common.crev == controller.crev)
+    updated = registry_entry(entity_registry, "u51", key, Platform.BINARY_SENSOR)
+    assert updated.id == running.id
+    assert updated.original_device_class is None
+
+
+async def test_compressor_hours(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Both a new unit and an existing disabled counter need a usable reported value."""
+    controller = hub.controller
+    key = "compressor_hours"
+    description = {
+        "name": "Compressor operating hours",
+        "kind": "number",
+        "quantity": "number",
+        "unit": "h",
+    }
+    controller.add_described(51, key, False, description)
+    controller.add_described(52, key, True)
+    controller.set_reading(51, key, "")
+    rows = [
+        next(r for r in controller.units[addr].readings or [] if r["key"] == key)
+        for addr in (51, 52)
+    ]
+    rows[1]["presentation"] = "conditional"
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    existing = registry_entry(entity_registry, "u51", key)
+    assert existing.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert entity_id_of(entity_registry, "u52", key) is None
+
+    rows[0]["presentation"] = "conditional"
+    await set_group(hass, hub, hub_entry, rows, True)
+    controller.set_reading(52, key, "")
+    await wait_for(lambda: hub_entry.runtime_data.data.state.reading(52, key) is not None)
+    for addr in (51, 52):
+        await report(hub, hub_entry, addr, key, value="12", freshness="stale")
+        await report(hub, hub_entry, addr, key, value="0", validity="invalid")
+    assert (
+        registry_entry(entity_registry, "u51", key).disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+    assert entity_id_of(entity_registry, "u52", key) is None
+    for addr in (51, 52):
+        controller.set_reading(addr, key, "0")
+    await wait_for(lambda: entity_id_of(entity_registry, "u52", key) is not None)
+    await hass.async_block_till_done()
+    assert registry_entry(entity_registry, "u51", key).id == existing.id
+    for addr in (51, 52):
+        hours = registry_entry(entity_registry, f"u{addr}", key)
+        assert is_described(hours)
+        assert hours.disabled_by is None
+        assert hours.unit_of_measurement == "h"
+        assert state_of(hass, hours.entity_id) == "0.0"
+        await report(hub, hub_entry, addr, key, value="1")
+        assert state_of(hass, hours.entity_id) == "1.0"
+        await report(hub, hub_entry, addr, key, freshness="stale")
+        assert state_of(hass, hours.entity_id) == STATE_UNKNOWN
 
 
 async def test_polled_enables_only_what_the_integration_disabled(
