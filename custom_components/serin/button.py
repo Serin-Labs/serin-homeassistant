@@ -19,8 +19,7 @@ async def async_setup_entry(
     entry: SerinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """A reset button for each unit whose constraints list the filter reset;
-    a unit that lists it later gets its button then."""
+    """Add each unit's reset button the first time the unit offers it."""
     coordinator = entry.runtime_data
     added: set[int] = set()
 
@@ -30,7 +29,8 @@ async def async_setup_entry(
         new = [
             SerinFilterReset(coordinator, data.common.units[addr])
             for addr in data.topology.units
-            if addr not in added and Kind.FILTER_RESET in data.common.units[addr].constraints
+            if addr not in added
+            and data.common.units[addr].constraints.offered(Kind.FILTER_RESET) is not None
         ]
         added.update(button.addr for button in new)
         if new:

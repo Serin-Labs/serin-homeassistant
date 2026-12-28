@@ -109,24 +109,40 @@ async def test_issue_entities(
 
 
 async def test_filter_reset(
-    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
 ) -> None:
+    # An unavailable element can be listed before the first filter sign (7.5.4).
+    del hub.controller.units[4].obs["filter_sign"]
     await setup_entry(hass, hub_entry, [Platform.BUTTON, Platform.BINARY_SENSOR])
     button = "button.kitchen_reset_filter_sign"
+    assert entity_registry.async_get(button) is None
     await mock_hook(hub, "obs", {"unit": 4, "key": "filter_sign", "value": "ON"})
     await wait_for(lambda: state_of(hass, "binary_sensor.kitchen_filter") == STATE_ON)
+    await wait_for(lambda: entity_registry.async_get(button) is not None)
+    entry = entity_registry.async_get(button)
+    assert entry is not None
     await hass.services.async_call(
         BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: button}, blocking=True
     )
     await wait_for(lambda: state_of(hass, "binary_sensor.kitchen_filter") == STATE_OFF)
 
-    # Unavailable while the filter sign is not current, or the reset is withdrawn.
+    # A temporary loss of support leaves the existing button in the registry.
+    del hub.controller.units[4].obs["filter_sign"]
+    hub.controller.bump_crev()
+    hub.controller.publish_boundary("heartbeat")
+    await wait_for(lambda: state_of(hass, button) == STATE_UNAVAILABLE)
+    assert entity_registry.async_get(button) == entry
+
+    hub.controller.set_reading(4, "filter_sign", "OFF")
+    await wait_for(lambda: state_of(hass, button) != STATE_UNAVAILABLE)
+    assert entity_registry.async_get(button) == entry
+
+    # Unavailable while the filter sign is not current.
     await mock_hook(hub, "obs", {"unit": 4, "key": "filter_sign", "value": "garbage"})
     with patch("aioserin.ObsMessage.is_current", False):
-        hub_entry.runtime_data.async_update_listeners()
-        await hass.async_block_till_done()
-        assert state_of(hass, button) == STATE_UNAVAILABLE
-    with patch("aioserin.Constraints.offered", return_value=None):
         hub_entry.runtime_data.async_update_listeners()
         await hass.async_block_till_done()
         assert state_of(hass, button) == STATE_UNAVAILABLE
