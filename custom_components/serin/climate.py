@@ -3,7 +3,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, override
 
-from aioserin import Kind, ReadingKey, Zone
+from aioserin import CommandValue, Kind, ReadingKey, SerinValidationError, Zone, decimal_text
 from homeassistant.components.climate import (
     ATTR_HVAC_MODE,
     ATTR_TARGET_TEMP_HIGH,
@@ -15,9 +15,10 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import MODE_FOLLOW_TIMEOUT
+from .const import DOMAIN, MODE_FOLLOW_TIMEOUT
 from .coordinator import SerinConfigEntry, SerinCoordinator
 from .entity import SerinZoneEntity, serin_command
 
@@ -57,6 +58,8 @@ async def async_setup_entry(
 def _on_grid(value: float, step: float) -> str:
     """A temperature as decimal text on the setpoint grid. Home Assistant
     converts a Fahrenheit value to Celsius, which rarely falls on the grid."""
+    if step not in (0.5, 1.0):
+        raise SerinValidationError("the zone has no usable setpoint step")
     grid = Decimal(str(step))
     steps = (Decimal(str(value)) / grid).quantize(Decimal(1), rounding=ROUND_HALF_UP)
     return format((steps * grid).normalize(), "f")
@@ -170,38 +173,75 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
 
     @serin_command
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        await self._set_hvac_mode(hvac_mode)
-
-    async def _set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        if hvac_mode is HVACMode.OFF:
+        if hvac_mode == HVACMode.OFF:
             await self.coordinator.controller.set_power(self.zone_id, False)
             return
-        # A zone that is off is powered on first (contract S25).
-        word = MODE_WORDS[hvac_mode]
+        if (word := MODE_WORDS.get(hvac_mode)) is None:
+            raise SerinValidationError("unsupported mode")
         await self.coordinator.controller.set_mode(self.zone_id, word)
-        await self.coordinator.async_wait_zone_mode(self.zone_id, word, MODE_FOLLOW_TIMEOUT)
-        self._update_attrs()
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         await self._async_set_temperature(kwargs)
 
+    def _target_command(self, kwargs: dict[str, Any]) -> tuple[Kind, CommandValue]:
+        """Normalize once, using the requested target's own grid (7.5)."""
+        constraints = self.coordinator.data.common.zones[self.zone_id].constraints
+        if ATTR_TARGET_TEMP_LOW in kwargs or ATTR_TARGET_TEMP_HIGH in kwargs:
+            band = constraints.setpoint_band
+            if (
+                band is None
+                or ATTR_TEMPERATURE in kwargs
+                or ATTR_TARGET_TEMP_LOW not in kwargs
+                or ATTR_TARGET_TEMP_HIGH not in kwargs
+                or kwargs[ATTR_TARGET_TEMP_LOW] > kwargs[ATTR_TARGET_TEMP_HIGH]
+            ):
+                raise SerinValidationError("invalid setpoint band")
+            return Kind.SETPOINT_BAND, {
+                "heat": decimal_text(_on_grid(kwargs[ATTR_TARGET_TEMP_LOW], band.step)),
+                "cool": decimal_text(_on_grid(kwargs[ATTR_TARGET_TEMP_HIGH], band.step)),
+            }
+        setpoint = constraints.setpoint
+        if setpoint is None or ATTR_TEMPERATURE not in kwargs:
+            raise SerinValidationError("missing setpoint")
+        return Kind.SETPOINT, decimal_text(_on_grid(kwargs[ATTR_TEMPERATURE], setpoint.step))
+
     @serin_command
     async def _async_set_temperature(self, kwargs: dict[str, Any]) -> None:
-        if (hvac_mode := kwargs.get(ATTR_HVAC_MODE)) is not None:
-            await self._set_hvac_mode(hvac_mode)
-            if hvac_mode is HVACMode.OFF:
-                return
+        hvac_mode = kwargs.get(ATTR_HVAC_MODE)
+        # Off has no target. Home Assistant requires a temperature even for Off.
+        if hvac_mode == HVACMode.OFF or (hvac_mode is not None and len(kwargs) == 1):
+            await self.async_set_hvac_mode(hvac_mode)
+            return
+        kind, value = self._target_command(kwargs)
+        if hvac_mode is None:
+            await self._send_target(kind, value)
+            return
+
+        # Setting a mode can power on an off unit (S25). Validate both steps first.
+        if (word := MODE_WORDS.get(hvac_mode)) is None:
+            raise SerinValidationError("unsupported mode")
         controller = self.coordinator.controller
-        if ATTR_TARGET_TEMP_LOW in kwargs and ATTR_TARGET_TEMP_HIGH in kwargs:
-            await controller.set_setpoint_band(
-                self.zone_id,
-                _on_grid(kwargs[ATTR_TARGET_TEMP_LOW], self._step),
-                _on_grid(kwargs[ATTR_TARGET_TEMP_HIGH], self._step),
-            )
-        elif ATTR_TEMPERATURE in kwargs:
-            await controller.set_setpoint(
-                self.zone_id, _on_grid(kwargs[ATTR_TEMPERATURE], self._step)
-            )
+        controller.validate_zone_command(self.zone_id, kind, value, mode=word)
+        await controller.set_mode(self.zone_id, word)
+        try:
+            await self.coordinator.async_wait_zone_mode(self.zone_id, word, MODE_FOLLOW_TIMEOUT)
+        except TimeoutError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="mode_not_observed"
+            ) from err
+        try:
+            await self._send_target(kind, value)
+        except HomeAssistantError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="mode_changed_target_failed",
+                translation_placeholders={"reason": str(err)},
+            ) from err
+
+    @serin_command
+    async def _send_target(self, kind: Kind, value: CommandValue) -> None:
+        # zone_command checks the normalized value again against current constraints.
+        await self.coordinator.controller.zone_command(self.zone_id, kind, value)
 
     @serin_command
     async def async_set_fan_mode(self, fan_mode: str) -> None:

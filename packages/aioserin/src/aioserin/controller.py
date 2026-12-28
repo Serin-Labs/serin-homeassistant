@@ -713,9 +713,14 @@ class SerinController:
 
     # ----- validation --------------------------------------------------------
 
-    def validate_zone_command(self, zone_id: str, kind: str, value: CommandValue) -> None:
-        """Raise :class:`SerinValidationError` when a client of this API must
-        not send this command now (7.5, 10.3, R6)."""
+    def validate_zone_command(
+        self, zone_id: str, kind: str, value: CommandValue, *, mode: str | None = None
+    ) -> None:
+        """Raise :class:`SerinValidationError` if a command is invalid (7.5, 10.3, R6).
+
+        Supply a requested mode to check a target before changing modes. The
+        actual write always validates against the mode the zone reports.
+        """
         if self.common is None:
             raise SerinNotReadyError("the static read is not loaded")
         zone = self.common.zone(zone_id)
@@ -726,13 +731,24 @@ class SerinController:
         element = zone.constraints.offered(kind)
         if element is None:
             raise SerinValidationError(f"zone {zone_id} does not offer {kind} now")
+        if kind in (Kind.SETPOINT, Kind.SETPOINT_BAND):
+            if mode is None:
+                mode = self.state.zone_mode(zone_id)
+            else:
+                modes = zone.constraints.offered(Kind.MODE)
+                if modes is None or mode not in modes.options:
+                    raise SerinValidationError(f"mode {mode!r} is not offered by zone {zone_id}")
+            auto = mode in ("auto", "auto_heat", "auto_cool")
+            if kind == Kind.SETPOINT_BAND and not auto:
+                raise SerinValidationError("setpoint_band is sent in mode auto (7.5.2)")
+            if kind == Kind.SETPOINT and auto and zone.constraints.offered(Kind.SETPOINT_BAND):
+                raise SerinValidationError("zone takes a setpoint_band in mode auto (7.5.2)")
         if kind == Kind.SETPOINT:
             setpoint = zone.constraints.setpoint
             assert setpoint is not None
             number = parse_decimal(value) if isinstance(value, str) else None
             if number is None:
                 raise SerinValidationError(f"setpoint {value!r} is not decimal text")
-            mode = self.state.zone_mode(zone_id)
             rng = setpoint.range_for(mode)
             if rng is None:
                 raise SerinValidationError(f"zone {zone_id} takes no setpoint in mode {mode}")
@@ -755,8 +771,6 @@ class SerinController:
             for side, number, rng in (("heat", heat, band.heat), ("cool", cool, band.cool)):
                 if rng is None or number not in rng or not on_grid(number, band.step):
                     raise SerinValidationError(f"setpoint_band {side} {number} is not allowed")
-            if self.state.zone_mode(zone_id) not in ("auto", "auto_heat", "auto_cool"):
-                raise SerinValidationError("setpoint_band is sent in mode auto (7.5.2)")
             return
         if not isinstance(value, str) or value not in element.options:
             raise SerinValidationError(f"{kind} {value!r} is not offered by zone {zone_id}")

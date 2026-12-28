@@ -19,7 +19,7 @@ rules:
     comment: >
       aioserin is built in this public repository and published to PyPI by
       .github/workflows/publish.yml on a tag aioserin-v<version>; the
-      manifest pins 0.2.0, which is on PyPI.
+      manifest pins the client version required by this integration.
   docs-actions:
     status: exempt
     comment: The integration registers no actions of its own.

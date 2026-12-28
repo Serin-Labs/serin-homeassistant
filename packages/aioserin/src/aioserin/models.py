@@ -116,10 +116,7 @@ def decimal_text(number: Decimal | float | int | str) -> str:
 
 def on_grid(number: Decimal, step: float) -> bool:
     """Whether ``number`` is a multiple of ``step`` (contract 7.5.1)."""
-    grid = Decimal(str(step))
-    if grid <= 0:
-        return True
-    return number % grid == 0
+    return step in (0.5, 1.0) and number % Decimal(str(step)) == 0
 
 
 # ----- the static read ----------------------------------------------------------

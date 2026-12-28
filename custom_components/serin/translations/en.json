@@ -205,6 +205,12 @@
     "invalid_value": {
       "message": "The zone does not accept this value now."
     },
+    "mode_changed_target_failed": {
+      "message": "The mode changed, but the target temperature could not be confirmed. {reason}"
+    },
+    "mode_not_observed": {
+      "message": "The controller confirmed the mode command, but the zone did not report the requested mode in time. No target temperature was sent."
+    },
     "not_ready": {
       "message": "The controller is not ready for commands yet. Try again shortly."
     },

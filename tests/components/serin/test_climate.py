@@ -17,7 +17,7 @@ from aioserin import (
     SerinStaleRequestIdError,
     SerinValidationError,
 )
-from custom_components.serin.climate import _on_grid
+from custom_components.serin.climate import SerinClimate, _on_grid
 from custom_components.serin.const import DOMAIN
 from homeassistant.components.climate import (
     ATTR_FAN_MODE,
@@ -138,6 +138,170 @@ async def test_commands(hass: HomeAssistant, hub: RunningMock, hub_entry: MockCo
     assert reading(hub, 4, "power").lower() == "off"
     await call(hass, SERVICE_SET_HVAC_MODE, KITCHEN, **{ATTR_HVAC_MODE: HVACMode.OFF})
     assert reading(hub, 4, "power").lower() == "off"
+
+
+async def test_preflight_while_off(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """18 °C fits Heat (17 to 28), but Cool (19 to 30) must not power on first (S25)."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    guest = "climate.guest_room"
+    with pytest.raises(ServiceValidationError):
+        await call(
+            hass,
+            SERVICE_SET_TEMPERATURE,
+            guest,
+            **{ATTR_HVAC_MODE: HVACMode.COOL, ATTR_TEMPERATURE: 18},
+        )
+    assert [(r.kind, r.value) for r in hub.controller.records.values()] == []
+    assert reading(hub, 7, "power") == "off"
+
+    await call(
+        hass,
+        SERVICE_SET_TEMPERATURE,
+        guest,
+        **{ATTR_HVAC_MODE: HVACMode.COOL, ATTR_TEMPERATURE: 19},
+    )
+    assert [(r.kind, r.value) for r in hub.controller.records.values()] == [
+        ("mode", "cool"),
+        ("setpoint", "19.0"),
+    ]
+
+
+@pytest.mark.parametrize("invalid", ["unknown_range", "missing_grid", "unsupported", "fan"])
+async def test_preflight_unavailable_target(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry, invalid: str
+) -> None:
+    unit = hub.controller.units[7]
+    setpoint = unit.constraint("setpoint")
+    modes = unit.constraint("mode")
+    assert setpoint
+    assert modes
+    if invalid == "unknown_range":
+        setpoint["ranges"]["cool"] = None
+    elif invalid == "missing_grid":
+        setpoint["step"] = 0
+    elif invalid == "unsupported":
+        modes["enum"].remove("cool")
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    coordinator = hub_entry.runtime_data
+    entity = SerinClimate(coordinator, coordinator.data.common.zones["z7"])
+    destination = HVACMode.FAN_ONLY if invalid == "fan" else HVACMode.COOL
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_temperature(hvac_mode=destination, temperature=21)
+    assert not hub.controller.records
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"target_temp_low": 19},
+        {"target_temp_high": 26},
+        {"target_temp_low": 25, "target_temp_high": 20},
+        {"target_temp_low": 19, "target_temp_high": 26, "temperature": 21},
+        {"temperature": 21},
+    ],
+)
+async def test_preflight_band(
+    hass: HomeAssistant, single: RunningMock, single_entry: MockConfigEntry, target: dict[str, int]
+) -> None:
+    """Exercise the entity directly for shapes Home Assistant can also reject upstream."""
+    single.controller.set_reading(1, "mode", "heat")
+    single.controller.set_reading(1, "power", "off")
+    await setup_entry(hass, single_entry, [Platform.CLIMATE])
+    coordinator = single_entry.runtime_data
+    entity = SerinClimate(coordinator, coordinator.data.common.zones["z1"])
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_temperature(hvac_mode=HVACMode.HEAT_COOL, **target)
+    assert not single.controller.records
+
+
+async def test_mode_only_and_unsupported_shapes(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    coordinator = hub_entry.runtime_data
+    entity = SerinClimate(coordinator, coordinator.data.common.zones["z7"])
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_temperature()
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_hvac_mode(HVACMode.AUTO)
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_temperature(hvac_mode=HVACMode.AUTO, temperature=21)
+    await entity.async_set_temperature(hvac_mode=HVACMode.COOL)
+    assert [(r.kind, r.value) for r in hub.controller.records.values()] == [("mode", "cool")]
+
+
+async def test_missing_mode_report(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A mode command may confirm without the stream reporting the new mode."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    with (
+        patch.object(hub.controller, "effects", return_value=[]),
+        patch("custom_components.serin.climate.MODE_FOLLOW_TIMEOUT", 0.05),
+        pytest.raises(HomeAssistantError) as caught,
+    ):
+        await call(
+            hass,
+            SERVICE_SET_TEMPERATURE,
+            KITCHEN,
+            **{ATTR_HVAC_MODE: HVACMode.HEAT, ATTR_TEMPERATURE: 21},
+        )
+    assert caught.value.translation_key == "mode_not_observed"
+    assert [r.kind for r in hub.controller.records.values()] == ["mode"]
+
+
+async def test_unconfirmed_mode(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    hub.controller.unconfirm_next = True
+    with pytest.raises(HomeAssistantError) as caught:
+        await call(
+            hass,
+            SERVICE_SET_TEMPERATURE,
+            KITCHEN,
+            **{ATTR_HVAC_MODE: HVACMode.HEAT, ATTR_TEMPERATURE: 21},
+        )
+    assert caught.value.translation_key == "command_unconfirmed"
+    assert [r.kind for r in hub.controller.records.values()] == ["mode"]
+
+
+@pytest.mark.parametrize("changed_limits", [True, False])
+async def test_mode_changed_target_failed(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry, changed_limits: bool
+) -> None:
+    """Recheck a changed limit and report partial completion even for a failed write."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    coordinator = hub_entry.runtime_data
+    wait_mode = coordinator.async_wait_zone_mode
+
+    async def after_mode(zone_id: str, mode: str, timeout: float) -> None:
+        await wait_mode(zone_id, mode, timeout)
+        if changed_limits:
+            setpoint = hub.controller.units[4].constraint("setpoint")
+            assert setpoint
+            setpoint["ranges"]["heat"]["max"] = 20.0
+            await coordinator.controller.refresh_common()
+        else:
+            hub.controller.unconfirm_next = True
+
+    with (
+        patch.object(coordinator, "async_wait_zone_mode", after_mode),
+        pytest.raises(HomeAssistantError) as caught,
+    ):
+        await call(
+            hass,
+            SERVICE_SET_TEMPERATURE,
+            KITCHEN,
+            **{ATTR_HVAC_MODE: HVACMode.HEAT, ATTR_TEMPERATURE: 21},
+        )
+    assert caught.value.translation_key == "mode_changed_target_failed"
+    assert [r.kind for r in hub.controller.records.values()] == (
+        ["mode"] if changed_limits else ["mode", "setpoint"]
+    )
+    assert reading(hub, 4, "mode") == "heat"
 
 
 async def test_band_and_hvane(

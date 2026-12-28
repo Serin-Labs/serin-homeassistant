@@ -471,10 +471,23 @@ async def test_single_rename(
     await wait_for(lambda: name() == "Den")
 
 
-async def test_mode_not_followed(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
-    """A zone whose mode reading does not follow in time still gets its
-    setpoint (contract 9.4 orders neither)."""
+async def test_mode_not_followed(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A confirmed command alone cannot substitute for the matching reading (9.4)."""
     await setup_entry(hass, hub_entry)
     coordinator = hub_entry.runtime_data
-    await coordinator.async_wait_zone_mode("z4", "heat", 0.05)
+    with pytest.raises(TimeoutError):
+        await coordinator.async_wait_zone_mode("z4", "heat", 0.05)
     await coordinator.async_wait_zone_mode("z4", "cool", 0.05)
+    # Only auto has submodes. The shown unit must supply a current reading.
+    await coordinator.async_wait_zone_mode("z10", "auto", 0.05)
+    with patch("aioserin.ObsMessage.is_current", False), pytest.raises(TimeoutError):
+        await coordinator.async_wait_zone_mode("z4", "cool", 0.05)
+    with (
+        patch("aioserin.LiveState.unit_available", return_value=False),
+        pytest.raises(TimeoutError),
+    ):
+        await coordinator.async_wait_zone_mode("z4", "cool", 0.05)
+    hub.controller.set_reading(4, "mode", "heat")
+    await coordinator.async_wait_zone_mode("z4", "heat", 1)

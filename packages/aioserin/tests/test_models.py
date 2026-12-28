@@ -396,7 +396,8 @@ def test_grid() -> None:
     assert not on_grid(Decimal("22.25"), 0.5)
     assert on_grid(Decimal("22"), 1.0)
     assert not on_grid(Decimal("22.5"), 1.0)
-    assert on_grid(Decimal("22.3"), 0)
+    assert not on_grid(Decimal("22.3"), 0)
+    assert not on_grid(Decimal("22.0"), 0.25)
 
 
 @pytest.mark.parametrize(

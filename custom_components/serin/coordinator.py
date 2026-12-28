@@ -528,21 +528,26 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
 
     async def async_wait_zone_mode(self, zone_id: str, mode: str, timeout: float) -> None:
         """Wait until the zone's mode reading shows ``mode``, at most ``timeout``."""
-        follows = asyncio.Event()
-
-        @callback
-        def check() -> None:
-            word = self.controller.state.zone_mode(zone_id)
-            if word is not None and (word == mode or word.startswith(f"{mode}_")):
-                follows.set()
-
-        remove = self.async_add_subject_listener(zone_subject(zone_id), check)
-        check()
+        changed = asyncio.Event()
+        remove = self.async_add_subject_listener(zone_subject(zone_id), changed.set)
         try:
             async with asyncio.timeout(timeout):
-                await follows.wait()
-        except TimeoutError:
-            LOGGER.debug("Zone %s did not report mode %s in time", zone_id, mode)
+                while True:
+                    state = self.controller.state
+                    reading = state.zone_reading(zone_id, "mode")
+                    if (
+                        self.controller.available
+                        and reading is not None
+                        and state.unit_available(reading.unit)
+                        and reading.is_current
+                        and (
+                            reading.word == mode
+                            or (mode == "auto" and reading.word in ("auto_heat", "auto_cool"))
+                        )
+                    ):
+                        return
+                    await changed.wait()
+                    changed.clear()
         finally:
             remove()
 

@@ -118,6 +118,39 @@ async def test_validation(
     assert (await controller.set_setpoint("z10", 21)).ok
 
 
+async def test_preflight_destination_mode(
+    hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
+) -> None:
+    """The guest room is off in Heat. Preflight uses the requested mode's own limits."""
+    controller, _ = await make_controller(hub_client)
+    controller.validate_zone_command("z7", "setpoint", "18.0")
+    controller.validate_zone_command("z7", "setpoint", "30.0", mode="cool")
+    for zone, mode, value in (
+        ("z7", "cool", "18.0"),
+        ("z7", "fan", "22.0"),
+        ("z7", "cool", "22.25"),
+        ("z6", "heat", "22.0"),  # cooling only
+    ):
+        with pytest.raises(SerinValidationError):
+            controller.validate_zone_command(zone, "setpoint", value, mode=mode)
+    assert not hub.controller.records
+
+
+async def test_preflight_band_destination(
+    single: RunningMock, session: aiohttp.ClientSession, make_controller: ControllerFactory
+) -> None:
+    """A band belongs to Auto, where it takes the place of a single target."""
+    single.controller.set_reading(1, "mode", "heat")
+    controller, _ = await make_controller(client_for(session, single))
+    band = {"heat": "19.0", "cool": "25.5"}
+    controller.validate_zone_command("z1", "setpoint_band", band, mode="auto")
+    with pytest.raises(SerinValidationError):
+        controller.validate_zone_command("z1", "setpoint_band", band, mode="cool")
+    with pytest.raises(SerinValidationError):
+        controller.validate_zone_command("z1", "setpoint", "21.0", mode="auto")
+    assert not single.controller.records
+
+
 async def test_setpoint_band_checks(
     single: RunningMock, session: aiohttp.ClientSession, make_controller: ControllerFactory
 ) -> None:
