@@ -580,6 +580,21 @@ async def test_follow_polling_existing_selection(
     )
     await hass.async_block_till_done()
     assert hub_entry.options["managed_readings"] == {selected.unique_id: True}
+    # A firmware change can temporarily remove a key. Its restored HA
+    # entry is still the same unselected reading, even when now polled.
+    unselected = registry_entry(entity_registry, "u15", COIL_KEYS[0])
+    rows = hub.controller.units[15].readings
+    assert rows is not None
+    original = next(item for item in rows if item["key"] == COIL_KEYS[0])
+    rows.remove(original)
+    hub.controller.readings_changed()
+    await wait_for(lambda: entity_id_of(entity_registry, "u15", COIL_KEYS[0]) is None)
+    rows.append(original)
+    hub.controller.readings_changed()
+    await wait_for(lambda: entity_id_of(entity_registry, "u15", COIL_KEYS[0]) is not None)
+    restored = registry_entry(entity_registry, "u15", COIL_KEYS[0])
+    assert restored.entity_id == unselected.entity_id
+    assert restored.unique_id == unselected.unique_id
     # Temporary reach loss or an unchanged schedule cannot stop history.
     hub.controller.set_reach(14, "unreachable")
     await set_group(hass, hub, hub_entry, group, True)

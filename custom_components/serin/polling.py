@@ -106,9 +106,12 @@ class DetailedPolling:
             entity_id = registry.async_get_entity_id(item.platform, DOMAIN, uid)
             enabled = item.reading.polled
             if entity_id is None:
-                # A genuinely new, qualified reading. Existing enabled entities
-                # enter this set only through an explicit selection in Options.
-                if not self.entry.pref_disable_new_entities:
+                # HA restores the owner's old registry entry if a key returns.
+                # Keep the same opt-in rule as for other existing entities.
+                if (
+                    not self.entry.pref_disable_new_entities
+                    and (item.platform, DOMAIN, uid) not in registry.deleted_entities
+                ):
                     managed[uid] = enabled
                 continue
             if uid not in previous or not (reg := registry.async_get(entity_id)):
