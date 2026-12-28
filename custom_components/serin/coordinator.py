@@ -18,6 +18,7 @@ from aioserin import (
     IssueDef,
     LiveState,
     ObsMessage,
+    ReadingKey,
     SerinAuthError,
     SerinClient,
     SerinConnectionError,
@@ -83,6 +84,7 @@ class SerinData:
     common: CommonDocument
     state: LiveState
     topology: Topology
+    power_reports: frozenset[int]
 
 
 class SerinCoordinator(DataUpdateCoordinator[SerinData]):
@@ -102,6 +104,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self._subject_listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._entity_adders: list[CALLBACK_TYPE] = []
         self._seen_readings: set[tuple[int, str]] = set()
+        self.described: dict[tuple[int, str], Described] = {}
         #: Described readings (7.7) whose entity the platforms have made:
         #: ``(platform, addr, key)``.
         self._described_made: set[tuple[Platform, int, str]] = set()
@@ -179,7 +182,16 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         common = self.controller.common
         if TYPE_CHECKING:
             assert common is not None
-        return SerinData(common, self.controller.state, Topology.build(self.device_id, common))
+        power_reports = frozenset(
+            addr
+            for addr, unit in common.units.items()
+            if any(
+                r.key == ReadingKey.OPERATION_ON and r.role == "power_report" for r in unit.readings
+            )
+        )
+        return SerinData(
+            common, self.controller.state, Topology.build(self.device_id, common), power_reports
+        )
 
     async def async_stop(self) -> None:
         """Close the stream and stop attaching again."""
@@ -251,7 +263,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         enabled entity at once, so it does not wait for that reload.
         """
         registry = er.async_get(self.hass)
-        wanted = described_entities(self.data)
+        wanted = self.described = described_entities(self.data)
         may_enable = not self.config_entry.pref_disable_new_entities
         prefixes = {
             f"{self.device_id}_{unit_key}_": addr
@@ -270,7 +282,14 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 LOGGER.debug("Removing %s: the controller no longer lists it", entry.entity_id)
                 registry.async_remove(entry.entity_id)
                 self._described_made.discard(tag)
-            elif (
+                continue
+            # Active entities refresh their original name on their next state write.
+            # Disabled entries have no entity to do that. Keep owner names untouched.
+            if entry.disabled_by and entry.original_name != item.reading.description.name:
+                registry.async_update_entity(
+                    entry.entity_id, original_name=item.reading.description.name
+                )
+            if (
                 may_enable
                 and item.reading.polled
                 and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
@@ -322,10 +341,9 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
     @callback
     def _on_common(self) -> None:
         new = self._snapshot()
-        if new.topology != self.data.topology:
-            # A unit or zone came, went or moved between devices: set up
-            # again, so every entity is on the right device (dynamic and
-            # stale devices).
+        if new.topology != self.data.topology or new.power_reports != self.data.power_reports:
+            # Entity setup binds each device and its translated descriptions.
+            # Changing the role also changes the binary sensor's device class.
             LOGGER.debug("Devices of %s changed; reloading", self.name)
             self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
             return

@@ -24,6 +24,7 @@ from aioserin import (
     Zone,
 )
 from homeassistant.const import EntityCategory
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -121,6 +122,14 @@ class SerinReadingEntity(SerinUnitEntity):
                 reach_subject(self.addr), self._handle_coordinator_update
             )
         )
+
+    @callback
+    @override
+    def _handle_coordinator_update(self) -> None:
+        # HA updates original_name on the state write while preserving any user alias.
+        if item := self.coordinator.described.get((self.addr, self.key)):
+            self._attr_name = item.reading.description.name
+        super()._handle_coordinator_update()
 
     @property
     def _reading(self) -> ObsMessage | None:

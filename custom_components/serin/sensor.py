@@ -24,7 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
 from .entity import SerinReadingEntity, SerinUnitEntity, current_reading
-from .readings import described_entities, sensor_meta
+from .readings import sensor_meta
 
 PARALLEL_UPDATES = 0
 
@@ -98,7 +98,7 @@ async def async_setup_entry(
                 if description.key in readings and (addr, description.key) not in added:
                     added.add((addr, description.key))
                     new.append(SerinSensor(coordinator, unit, description))
-        for wanted in described_entities(data).values():
+        for wanted in coordinator.described.values():
             if wanted.platform is Platform.SENSOR and coordinator.claim_described(wanted):
                 unit = data.common.units[wanted.addr]
                 new.append(SerinDescribedSensor(coordinator, unit, wanted.reading))

@@ -1,7 +1,7 @@
 """Binary sensors: a unit's on/off readings and the Common API's issues."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, override
 
 from aioserin import IssueDef, ObsMessage, ReadingKey, Unit
@@ -16,7 +16,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import CONTROLLER, SerinConfigEntry, SerinCoordinator, unit_subject
 from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity, current_reading
-from .readings import described_entities
 
 PARALLEL_UPDATES = 0
 
@@ -106,7 +105,7 @@ async def async_setup_entry(
                     new.append(
                         SerinReadingBinary(coordinator, data.common.units[addr], description)
                     )
-        for wanted in described_entities(data).values():
+        for wanted in coordinator.described.values():
             if wanted.platform is Platform.BINARY_SENSOR and coordinator.claim_described(wanted):
                 unit = data.common.units[wanted.addr]
                 new.append(SerinDescribedBinary(coordinator, unit, wanted.reading))
@@ -129,6 +128,16 @@ class SerinReadingBinary(SerinUnitEntity, BinarySensorEntity):
         description: SerinReadingBinaryDescription,
     ) -> None:
         super().__init__(coordinator, unit, description.key)
+        if (
+            description.key == ReadingKey.OPERATION_ON
+            and unit.addr in coordinator.data.power_reports
+        ):
+            description = replace(
+                description,
+                translation_key="power_report",
+                device_class=BinarySensorDeviceClass.POWER,
+                entity_category=EntityCategory.DIAGNOSTIC,
+            )
         self.entity_description = description
 
     @property

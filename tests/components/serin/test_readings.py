@@ -311,6 +311,65 @@ async def test_no_enabling_while_new_entities_are_disabled(
     assert lev1.disabled_by is er.RegistryEntryDisabler.INTEGRATION
 
 
+async def test_label_refresh_preserves_identity(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Learn a unit's series after discovery, without renaming a sibling or a user alias."""
+    controller = hub.controller
+    for addr in (1, 2):
+        controller.set_reading_name(addr, "pipe_temp", "Gas pipe temperature")
+    for addr in (51, 52):
+        controller.add_described(
+            addr,
+            "compressor_temp",
+            True,
+            {
+                "name": "Compressor temperature",
+                "kind": "number",
+                "quantity": "temperature",
+                "unit": "°C",
+            },
+        )
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    coordinator = hub_entry.runtime_data
+    for addr in (1, 2):
+        pipe = registry_entry(entity_registry, f"u{addr}", "pipe_temp")
+        assert attributes_of(hass, pipe.entity_id)["friendly_name"] == (
+            f"Living room unit {addr} Gas pipe temperature"
+        )
+    first = registry_entry(entity_registry, "u51", "compressor_temp")
+    second = registry_entry(entity_registry, "u52", "compressor_temp")
+    disabled = registry_entry(entity_registry, "u51", "lev1")
+    entity_registry.async_update_entity(second.entity_id, name="My thermometer")
+    await hass.async_block_till_done()
+    controller.units[51].name = "Back yard"
+    controller.set_reading_name(51, "compressor_temp", "Compressor surface temperature")
+    controller.set_reading_name(52, "compressor_temp", "Discharge temperature")
+    controller.set_reading_name(51, "lev1", "Valve command, slot 1")
+    await wait_for(lambda: coordinator.data.common.crev == controller.crev)
+    await hass.async_block_till_done()
+    for original, label in (
+        (first, "Compressor surface temperature"),
+        (second, "Discharge temperature"),
+        (disabled, "Valve command, slot 1"),
+    ):
+        updated = entity_registry.async_get(original.entity_id)
+        assert updated
+        assert updated.id == original.id
+        assert updated.unique_id == original.unique_id
+        assert updated.device_id == original.device_id
+        assert updated.disabled_by == original.disabled_by
+        assert updated.original_name == label
+    assert attributes_of(hass, first.entity_id)["friendly_name"] == (
+        "Back yard Compressor surface temperature"
+    )
+    assert registry_entry(entity_registry, "u52", "compressor_temp").name == "My thermometer"
+    assert hub_entry.runtime_data is coordinator
+
+
 async def test_lists_change_without_a_reload(
     hass: HomeAssistant,
     hub: RunningMock,

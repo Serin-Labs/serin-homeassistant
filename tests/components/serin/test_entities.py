@@ -6,6 +6,7 @@ import pytest
 from aioserin import SerinCommandUnconfirmedError
 from custom_components.serin.const import DOMAIN
 from custom_components.serin.sensor import SENSORS
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
 from homeassistant.components.button import SERVICE_PRESS
 from homeassistant.const import (
@@ -14,6 +15,7 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    EntityCategory,
     Platform,
 )
 from homeassistant.core import HomeAssistant
@@ -104,6 +106,54 @@ async def test_current_evidence(
     assert state_of(hass, fault) == STATE_OFF
 
 
+async def test_power_role_preserves_registry_choice(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Receiving a declaration changes the default label and class, keeping the same ID."""
+    await setup_entry(hass, hub_entry)
+    unique_id = f"{HUB_ID}_u4_operation_on"
+    entity_id = entity_registry.async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, unique_id)
+    assert entity_id
+    original = entity_registry.async_get(entity_id)
+    assert original
+    assert original.original_device_class == BinarySensorDeviceClass.RUNNING
+    entity_registry.async_update_entity(
+        entity_id, name="My setting", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    assert hub.controller.descriptions
+    hub.controller.descriptions.append(
+        {
+            "key": "operation_on",
+            "name": "Power (status report)",
+            "kind": "onoff",
+            "quantity": "boolean",
+            "unit": "",
+        }
+    )
+    readings = hub.controller.units[4].readings
+    assert readings
+    readings.append({"key": "operation_on", "role": "power_report", "polled": True})
+    hub.controller.readings_changed()
+    await wait_for(
+        lambda: (
+            (entry := entity_registry.async_get(entity_id)) is not None
+            and entry.original_device_class == BinarySensorDeviceClass.POWER
+        )
+    )
+    await hass.async_block_till_done()
+    updated = entity_registry.async_get(entity_id)
+    assert updated
+    assert updated.id == original.id
+    assert updated.original_name == "Power (status report)"
+    assert updated.original_device_class == BinarySensorDeviceClass.POWER
+    assert updated.entity_category is EntityCategory.DIAGNOSTIC
+    assert updated.disabled_by == er.RegistryEntryDisabler.USER
+    assert updated.name == "My setting"
+
+
 async def test_issue_entities(
     hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
 ) -> None:
@@ -111,13 +161,13 @@ async def test_issue_entities(
     the controller's availability."""
     await setup_entry(hass, hub_entry, [Platform.BINARY_SENSOR])
     # Unit 5 is unreachable, yet its issue entity is available and on.
-    assert state_of(hass, "binary_sensor.office_communication") == STATE_ON
+    assert state_of(hass, "binary_sensor.office_unit_unreachable") == STATE_ON
     assert state_of(hass, "binary_sensor.office_fault") == STATE_UNAVAILABLE
     fault = hass.states.get("binary_sensor.guest_room_recorded_fault")
     assert fault is not None
     assert fault.state == STATE_ON
     assert fault.attributes["fault_code"] == "1500"
-    assert state_of(hass, "binary_sensor.example_house_unit_bus") == STATE_OFF
+    assert state_of(hass, "binary_sensor.example_house_bus_down") == STATE_OFF
 
     await mock_hook(hub, "fault", {"unit": 4, "code": "6607"})
     await wait_for(lambda: state_of(hass, "binary_sensor.kitchen_fault") == STATE_ON)
@@ -130,8 +180,8 @@ async def test_issue_entities(
     assert reading.attributes["fault_code"] == "6607"
 
     await mock_hook(hub, "bus", {"bus": "down"})
-    await wait_for(lambda: state_of(hass, "binary_sensor.example_house_unit_bus") == STATE_ON)
-    assert state_of(hass, "binary_sensor.kitchen_communication") == STATE_ON
+    await wait_for(lambda: state_of(hass, "binary_sensor.example_house_bus_down") == STATE_ON)
+    assert state_of(hass, "binary_sensor.kitchen_unit_unreachable") == STATE_ON
 
 
 async def test_filter_reset(
@@ -259,7 +309,7 @@ async def test_temperature_precision_in_fahrenheit(
     hass.config.units = US_CUSTOMARY_SYSTEM
     await setup_entry(hass, single_entry, [Platform.SENSOR])
     for entity_id in (
-        "sensor.den_heat_pump_outdoor_temperature",
+        "sensor.den_heat_pump_outdoor_air_temperature",
         "sensor.den_heat_pump_room_temperature",
     ):
         entry = entity_registry.async_get(entity_id)

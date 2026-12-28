@@ -91,7 +91,7 @@
   "entity": {
     "binary_sensor": {
       "bus_down": {
-        "name": "Unit bus"
+        "name": "Bus down"
       },
       "fault": {
         "name": "Fault",
@@ -103,6 +103,9 @@
       },
       "filter": {
         "name": "Filter"
+      },
+      "power_report": {
+        "name": "Power (status report)"
       },
       "running": {
         "name": "Running"
@@ -116,7 +119,7 @@
         }
       },
       "unit_unreachable": {
-        "name": "Communication"
+        "name": "Unit unreachable"
       }
     },
     "button": {
@@ -168,7 +171,7 @@
         "name": "Compressor frequency"
       },
       "outdoor_temperature": {
-        "name": "Outdoor temperature"
+        "name": "Outdoor air temperature"
       },
       "room_temperature": {
         "name": "Room temperature"

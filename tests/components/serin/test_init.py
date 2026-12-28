@@ -277,7 +277,7 @@ async def test_other_device_at_address_stops(
     token is not sent there again."""
     await setup_entry(hass, hub_entry)
     coordinator = hub_entry.runtime_data
-    entity = "binary_sensor.example_house_unit_bus"
+    entity = "binary_sensor.example_house_bus_down"
     assert hass.states.get(entity).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
 
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:

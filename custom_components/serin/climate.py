@@ -109,9 +109,7 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
         if unit is None or not data.state.unit_available(shown):
             return None
         power = data.state.reading(shown, ReadingKey.POWER)
-        if any(
-            r.key == ReadingKey.OPERATION_ON and r.role == "power_report" for r in unit.readings
-        ):
+        if shown in data.power_reports:
             report = data.state.reading(shown, ReadingKey.OPERATION_ON)
             if report is not None:
                 if power is None:
