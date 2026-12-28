@@ -21,7 +21,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN, MODE_FOLLOW_TIMEOUT
 from .coordinator import SerinConfigEntry, SerinCoordinator
-from .entity import SerinZoneEntity, current_reading, serin_command
+from .entity import SerinZoneEntity, serin_command
+from .readings import current_reading
 
 PARALLEL_UPDATES = 1
 

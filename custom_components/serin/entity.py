@@ -8,7 +8,6 @@ from aioserin import (
     DescribedReading,
     NotSentCategory,
     ObsMessage,
-    ObsStatus,
     SerinAuthenticationError,
     SerinCommandBusyError,
     SerinCommandNotSentError,
@@ -38,11 +37,7 @@ from .coordinator import (
     unit_subject,
     zone_subject,
 )
-
-
-def current_reading(obs: ObsMessage | None) -> ObsMessage | None:
-    """Use only valid, current observations. Restored values never enter the stream (9.7)."""
-    return obs if obs is not None and obs.is_current and obs.status is ObsStatus.OK else None
+from .readings import current_reading
 
 
 class SerinEntity(CoordinatorEntity[SerinCoordinator]):
@@ -98,8 +93,7 @@ class SerinUnitEntity(SerinEntity):
 
 class SerinReadingEntity(SerinUnitEntity):
     """An entity of one described reading of one unit (contract 7.7): a
-    diagnostic entity named by the controller, enabled when first seen with
-    ``polled`` true. Its messages are its own reading's and the unit's
+    diagnostic entity named by the controller. Its messages are its own reading's and the unit's
     ``unit`` messages, so a unit's many readings do not wake each other."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -112,7 +106,9 @@ class SerinReadingEntity(SerinUnitEntity):
         self.key = reading.key
         # The controller's English name; the integration cannot know it (7.7).
         self._attr_name = reading.description.name
-        self._attr_entity_registry_enabled_default = reading.polled
+        self._attr_entity_registry_enabled_default = (
+            reading.polled and reading.presentation != "service_only"
+        )
 
     @override
     async def async_added_to_hass(self) -> None:

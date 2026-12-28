@@ -105,6 +105,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self._entity_adders: list[CALLBACK_TYPE] = []
         self._seen_readings: set[tuple[int, str]] = set()
         self.described: dict[tuple[int, str], Described] = {}
+        self._awaiting_support: dict[tuple[int, str], Described] = {}
         #: Described readings (7.7) whose entity the platforms have made:
         #: ``(platform, addr, key)``.
         self._described_made: set[tuple[Platform, int, str]] = set()
@@ -252,7 +253,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
           a unit whose readings the controller no longer describes;
         - enable an entity that this integration disabled (``disabled_by``
           integration, because the key was not polled when first seen) once
-          its key is polled. An entity the person enabled or disabled is not
+          its key is polled and meets the controller's presentation policy.
+          An entity the person enabled or disabled is not
           changed, and none is disabled when ``polled`` becomes false. While
           the entry's system option disables new entities, Home Assistant
           also marks them disabled by the integration; then none is enabled,
@@ -263,7 +265,18 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         enabled entity at once, so it does not wait for that reload.
         """
         registry = er.async_get(self.hass)
-        wanted = self.described = described_entities(self.data)
+        wanted = described_entities(self.data)
+        # Defer a new conditional field until scheduled and proven. Existing
+        # entries must still load after polling stops or observations expire.
+        deferred = {
+            key
+            for key, item in wanted.items()
+            if item.reading.presentation == "conditional"
+            and not (item.reading.polled and item.supported(self.data.state))
+        }
+        self._awaiting_support = {
+            key: wanted[key] for key in deferred if wanted[key].reading.polled
+        }
         may_enable = not self.config_entry.pref_disable_new_entities
         prefixes = {
             f"{self.device_id}_{unit_key}_": addr
@@ -289,14 +302,21 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 registry.async_update_entity(
                     entry.entity_id, original_name=item.reading.description.name
                 )
+            qualified = found not in deferred
+            deferred.discard(found)
+            if not may_enable or entry.disabled_by is not er.RegistryEntryDisabler.INTEGRATION:
+                self._awaiting_support.pop(found, None)
             if (
                 may_enable
+                and qualified
                 and item.reading.polled
+                and item.reading.presentation != "service_only"
                 and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
             ):
                 LOGGER.debug("Enabling %s: the controller now reads it", entry.entity_id)
                 registry.async_update_entity(entry.entity_id, disabled_by=None)
                 self._described_made.discard(tag)
+        self.described = {key: item for key, item in wanted.items() if key not in deferred}
         # Forget a key no longer listed, so it gets its entity again when it
         # comes back.
         self._described_made &= {(item.platform, addr, key) for (addr, key), item in wanted.items()}
@@ -323,6 +343,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 self._track_readings()
                 self.data = self._snapshot()
                 self._set_available(True, None)
+                self.async_sync_described()
                 self.async_update_listeners()
                 self._add_entities()
             case EventType.COMMON:
@@ -364,9 +385,20 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                     self._seen_readings.add((addr, key))
                     self._add_entities()
             case ObsMessage(unit=addr, key=key) if key in self.data.common.readings:
+                waiting = self._awaiting_support.get((addr, key))
+                if waiting and waiting.supported(self.data.state):
+                    self.async_sync_described()
+                    self._add_entities()
                 # A described reading wakes only its own entity (7.7).
                 self._notify(reading_subject(addr, key))
             case UnitMessage(addr=addr):
+                # A good observation can reach the client just before the unit recovers.
+                if message.reachable and any(
+                    item.addr == addr and item.supported(self.data.state)
+                    for item in self._awaiting_support.values()
+                ):
+                    self.async_sync_described()
+                    self._add_entities()
                 self._notify(unit_subject(addr))
                 self._notify(reach_subject(addr))
                 for zone in self.data.common.zones.values():

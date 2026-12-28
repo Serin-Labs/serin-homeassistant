@@ -60,10 +60,10 @@ Home Assistant.
 
 | Device | Entities |
 |---|---|
-| The controller | Firmware update (shows the installed and the offered version), **Unit bus** problem |
+| The controller | Firmware update (shows the installed and the offered version), **Bus down** problem |
 | Each zone | Climate entity |
-| Each indoor unit | Room temperature, **Filter**, **Fault**, **Running** (disabled by default), **Reset filter sign** button, **Communication** and **Recorded fault** problems |
-| Each outdoor unit | Outdoor temperature, compressor frequency, **Fault**, **Communication** and **Recorded fault** problems |
+| Each indoor unit | Room temperature, **Filter**, **Fault**, **Power (status report)** or **Running** (disabled by default), **Reset filter sign** button when supported, **Unit unreachable** and **Recorded fault** problems |
+| Each outdoor unit | Outdoor air temperature, compressor frequency, **Fault**, **Unit unreachable** and **Recorded fault** problems |
 
 A zone with one indoor unit is one device that holds the climate entity
 and the unit's entities. A zone with more than one unit is a device for the
@@ -72,6 +72,13 @@ with one unit is one device.
 
 A unit shows only the readings it sends. Power and energy sensors show for
 units that send them.
+
+On M-NET, update both the controller and the integration to see **Power
+(status report)**. The controller identifies this as a second power report.
+The climate entity uses the newer power reading. Older firmware leaves this
+reading labeled **Running**, and the climate entity uses the primary power
+reading alone. The status report cannot tell you whether the compressor
+is running.
 
 **Recorded fault** shows an issue the controller has recorded. Current
 M-NET firmware has no live fault source for opening a new issue. An old
@@ -94,21 +101,25 @@ firmware sends no list, and then only the entities above show.
 
 - Each described reading of a unit is a diagnostic sensor. A reading that
   is on or off is a diagnostic binary sensor.
-- The controller names these entities in English. Home Assistant does not
-  translate the names.
-- A reading that the controller reads now is enabled. A reading that the
-  controller does not read now is disabled. The controller reads some
-  readings only when you turn on more detailed polling in its settings.
-- When the controller starts to read a disabled reading, Home Assistant
-  enables its entity. About 30 seconds later, Home Assistant loads the
-  integration again, as it does when you enable an entity yourself.
+- The controller supplies English names. Identifying the equipment can
+  refine a name. Your custom name and entity ID stay the same.
+- For ordinary readings, Home Assistant enables an entity once the
+  controller is set to read it. To see more readings, turn on the
+  corresponding group in **Detailed polling** on the controller.
+- Some fields depend on the equipment. For these fields, the controller
+  must also report a usable value before Home Assistant creates an entity
+  or enables one the integration disabled. A one-off read with the group
+  off does not create an entity.
+- Service-only readings stay disabled until you enable them yourself.
+- When Home Assistant enables an existing entity, it reloads the integration
+  about 30 seconds later.
 - Home Assistant does not change an entity that you enabled or disabled
   yourself, and it does not disable an entity when the controller stops
   reading it.
 - If you turned off **Enable newly added entities** in the system options
   of the controller's entry, all new service readings are disabled, and
   Home Assistant does not enable them. Enable the entities that you want.
-- A reading with no value yet shows as unknown.
+- Missing, stale or unreliable readings show as unknown.
 - Pressures show in kPa or in the pressure unit of your Home Assistant,
   without decimals. Temperatures show with one decimal, also in °F.
 - Home Assistant applies the display precision where it shows a value. The
@@ -134,8 +145,9 @@ The climate entity of a zone can:
 The options in each list are the options that the zone's units accept. The
 controller's web page sets which modes and positions a zone shows.
 
-The **Reset filter sign** button is available while the unit reports a
-current filter sign. Select it after you clean the filter.
+The **Reset filter sign** button appears when the unit first offers the
+command. It becomes unavailable when the unit withdraws the command.
+Select it after you clean the filter.
 
 The firmware update entity only shows if an update is available. To
 install an update, use the controller's web page.
@@ -149,7 +161,7 @@ unavailable, and Home Assistant connects again by itself: first after
 1 second, then after longer times, to a maximum of 60 seconds.
 
 A unit that the controller cannot reach makes its entities unavailable.
-Its **Communication** problem entity stays available and shows the
+Its **Unit unreachable** problem entity stays available and shows the
 problem.
 
 ## Examples and use cases

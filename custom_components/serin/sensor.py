@@ -23,8 +23,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
-from .entity import SerinReadingEntity, SerinUnitEntity, current_reading
-from .readings import sensor_meta
+from .entity import SerinReadingEntity, SerinUnitEntity
+from .readings import current_reading, sensor_meta
 
 PARALLEL_UPDATES = 0
 

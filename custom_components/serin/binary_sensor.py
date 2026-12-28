@@ -15,7 +15,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import CONTROLLER, SerinConfigEntry, SerinCoordinator, unit_subject
-from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity, current_reading
+from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity
+from .readings import current_reading
 
 PARALLEL_UPDATES = 0
 
