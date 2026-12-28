@@ -356,7 +356,7 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             (DOMAIN, coordinator.device_id), entry.entry_id
         )
         if device is not None and mac not in device.connections:
-            registry.async_update_device(device.id, merge_connections={mac})
+            registry.async_update_device(device.id, new_connections={*device.connections, mac})
 
     async def async_step_discovery_confirm(
         self, user_input: dict[str, Any] | None = None

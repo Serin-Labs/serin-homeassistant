@@ -795,20 +795,27 @@ async def test_dhcp_records_mac_then_follows_it(
     """DHCP at a working controller's address records its MAC address; DHCP
     with that MAC address at a new address then updates the entry."""
     await setup_entry(hass, hub_entry)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
-    )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "already_configured"
+    initial = device_registry.async_get_device_by_identifier((DOMAIN, HUB_ID), hub_entry.entry_id)
+    assert initial is not None
+    existing = (dr.CONNECTION_NETWORK_MAC, "02:00:5e:00:53:02")
+    device_registry.async_update_device(initial.id, new_connections={existing})
+
+    # Keep the other interface and write only once across repeated discoveries.
+    with patch.object(
+        device_registry, "async_update_device", wraps=device_registry.async_update_device
+    ) as update:
+        for _ in range(2):
+            result = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
+            )
+            assert result["type"] is FlowResultType.ABORT
+            assert result["reason"] == "already_configured"
+    expected = {existing, (dr.CONNECTION_NETWORK_MAC, MAC)}
+    update.assert_called_once_with(initial.id, new_connections=expected)
     device = device_registry.async_get_device_by_identifier((DOMAIN, HUB_ID), hub_entry.entry_id)
     assert device is not None
-    assert (dr.CONNECTION_NETWORK_MAC, MAC) in device.connections
-
-    # The same discovery again changes nothing.
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_DHCP}, data=dhcp_info(hub)
-    )
-    assert result["reason"] == "already_configured"
+    assert device.connections == expected
+    assert device.identifiers == initial.identifiers
 
     # The entry's address goes stale; the MAC address shows up at the
     # controller's address, where the probe finds mode token, as the entry's.
