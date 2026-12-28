@@ -379,6 +379,9 @@ async def test_names_and_firmware_follow(
     assert controller is not None
     assert controller.name == "Example Home"
     assert controller.sw_version == "1.5.0"
+    version = hass.states.get("sensor.example_house_firmware_version")
+    assert version is not None
+    assert version.state == controller.sw_version
 
 
 async def test_unnamed_zones(

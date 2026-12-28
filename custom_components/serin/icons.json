@@ -75,6 +75,9 @@
       }
     },
     "sensor": {
+      "firmware_version": {
+        "default": "mdi:chip"
+      },
       "compressor_frequency": {
         "default": "mdi:sine-wave"
       }

@@ -60,7 +60,7 @@ Home Assistant.
 
 | Device | Entities |
 |---|---|
-| The controller | Firmware update (shows the installed and the offered version), **Bus down** problem |
+| The controller | **Firmware version**, **Firmware update**, **Bus down** problem |
 | Each zone | Climate entity |
 | Each indoor unit | Room temperature, **Filter**, **Fault**, **Power (status report)** or **Running** (disabled by default), **Reset filter sign** button when supported, **Unit unreachable** and **Recorded fault** problems |
 | Each outdoor unit | Outdoor air temperature, compressor frequency, **Compressor running**, **Compressor operating hours** when supported, **Fault**, **Unit unreachable** and **Recorded fault** problems |
@@ -191,8 +191,15 @@ The **Reset filter sign** button appears when the unit first offers the
 command. It becomes unavailable when the unit withdraws the command.
 Select it after you clean the filter.
 
-The firmware update entity only shows if an update is available. To
-install an update, use the controller's web page.
+**Firmware version** in Diagnostic shows the version running on the
+controller. You can also find it in Device info. **Firmware update**
+shows whether the controller has verified an available update. It can
+show **Unknown** until a check succeeds, even while the installed version
+is known. Install updates from the controller's web page.
+
+Home Assistant remembers existing entities and your choices. After an
+upgrade, an old TH4 or malfunction-source entry can therefore remain
+visible even if a fresh setup would omit it or keep it disabled.
 
 ### Optional Filter sign reset event
 

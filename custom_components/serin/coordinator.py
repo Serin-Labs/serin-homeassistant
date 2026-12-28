@@ -14,6 +14,7 @@ from aioserin import (
     BoundaryMessage,
     CommonDocument,
     CondMessage,
+    Device,
     DeviceMessage,
     Event,
     EventType,
@@ -92,6 +93,11 @@ class SerinData:
     state: LiveState
     topology: Topology
     power_reports: frozenset[int]
+
+    @property
+    def firmware(self) -> Device | DeviceMessage:
+        """Common 7.2 supplies both versions until the stream reports them."""
+        return self.state.device or self.common.device
 
     def unit_available(self, addr: int) -> bool:
         """Only present a replacement's observations under its own identity."""
@@ -557,11 +563,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             assert self.controller_device is not None
         common = self.data.common
         registry = dr.async_get(self.hass)
-        fw_version = common.device.fw_version
-        if (device_message := self.data.state.device) is not None:
-            fw_version = device_message.fw_version
         registry.async_update_device(
-            self.controller_device, name=common.name, sw_version=fw_version
+            self.controller_device, name=common.name, sw_version=self.data.firmware.fw_version
         )
         for identifier in self.data.topology.identifiers:
             if identifier == self.data.topology.controller:

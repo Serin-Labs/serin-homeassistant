@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
-from .entity import SerinReadingEntity, SerinUnitEntity
+from .entity import SerinControllerEntity, SerinReadingEntity, SerinUnitEntity
 from .readings import current_reading, sensor_meta
 
 PARALLEL_UPDATES = 0
@@ -84,6 +84,7 @@ async def async_setup_entry(
     send later gets its sensor then. A sensor for each described reading that
     is not on or off, from the static read's lists (7.7)."""
     coordinator = entry.runtime_data
+    async_add_entities([SerinFirmwareVersion(coordinator)])
     added: set[tuple[int, str]] = set()
 
     @callback
@@ -107,6 +108,21 @@ async def async_setup_entry(
 
     add_new()
     entry.async_on_unload(coordinator.async_add_entity_adder(add_new))
+
+
+class SerinFirmwareVersion(SerinControllerEntity, SensorEntity):
+    """Installed firmware, independent of the last verified update check."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "firmware_version"
+
+    def __init__(self, coordinator: SerinCoordinator) -> None:
+        super().__init__(coordinator, "firmware_version")
+
+    @property
+    @override
+    def native_value(self) -> str | None:
+        return self.coordinator.data.firmware.fw_version
 
 
 class SerinSensor(SerinUnitEntity, SensorEntity):

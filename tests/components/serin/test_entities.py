@@ -297,7 +297,7 @@ async def test_update_entity(
 ) -> None:
     """The update entity reports and never installs (D5)."""
     await setup_entry(hass, hub_entry, [Platform.UPDATE])
-    entity_id = "update.example_house_firmware"
+    entity_id = "update.example_house_firmware_update"
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.state == STATE_ON
@@ -324,17 +324,30 @@ async def test_update_entity(
 
 
 async def test_update_unknown_at_setup(
-    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
 ) -> None:
-    """Until the controller has checked, the update state is unknown: the
-    entity shows unknown, without an error."""
+    """The installed version stays visible before a verified update check."""
     hub.controller.set_update("unknown", None)
     await setup_entry(hass, hub_entry)
-    state = hass.states.get("update.example_house_firmware")
+    state = hass.states.get("update.example_house_firmware_update")
     assert state is not None
     assert state.state == STATE_UNKNOWN
     assert state.attributes["installed_version"] == "1.4.0"
     assert state.attributes["latest_version"] is None
+    assert state.attributes["friendly_name"] == "Example House Firmware update"
+    sensor_id = "sensor.example_house_firmware_version"
+    assert state_of(hass, sensor_id) == "1.4.0"
+    version = entity_registry.async_get(sensor_id)
+    update = entity_registry.async_get(state.entity_id)
+    assert version is not None
+    assert update is not None
+    assert version.device_id == update.device_id
+    assert version.entity_category is EntityCategory.DIAGNOSTIC
+    assert version.unique_id == f"{HUB_ID}_firmware_version"
+    assert update.unique_id == f"{HUB_ID}_firmware"
 
 
 async def test_entity_unique_ids(

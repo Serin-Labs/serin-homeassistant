@@ -206,6 +206,9 @@
       }
     },
     "sensor": {
+      "firmware_version": {
+        "name": "Firmware version"
+      },
       "compressor_frequency": {
         "name": "Compressor frequency"
       },
@@ -218,7 +221,7 @@
     },
     "update": {
       "firmware": {
-        "name": "Firmware"
+        "name": "Firmware update"
       }
     }
   },
