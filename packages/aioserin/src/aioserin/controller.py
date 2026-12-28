@@ -198,6 +198,8 @@ class SerinController:
         self._common_task: asyncio.Task[None] | None = None
         self._common_again = False
         self._requested_crev: int | None = None
+        self._stream_crev: int | None = None
+        self._retry_common = False
         self._stopping = False
         self._reattach = False
         self._boundary_event = asyncio.Event()
@@ -437,6 +439,7 @@ class SerinController:
             self._outcome(message)
         if isinstance(message, BoundaryMessage):
             self.boundary = message
+            self._stream_crev = message.crev
             self._boundary_event.set()
             self._boundary_event = asyncio.Event()
             if not self.synced and message.replay_end:
@@ -447,13 +450,14 @@ class SerinController:
                 self._emit(Event(EventType.SYNCED, message))
                 self._read_common()  # read after every attach (7)
                 return
-            if self.common is not None and message.crev != self.common.crev:
+            if self._retry_common or (self.common is not None and message.crev != self.common.crev):
                 self._read_common()
         if not self.synced:
             staging.apply(message)
             return
         self.state.apply(message)
         if isinstance(message, (ZoneMessage, UnitMessage)):
+            self._stream_crev = message.crev
             self._check_crev(message.crev)
         self._emit(Event(EventType.MESSAGE, message))
 
@@ -493,7 +497,8 @@ class SerinController:
                     await ws.close()
                 return
             except SerinError as err:
-                # Read again on the next boundary whose crev differs (7.6).
+                # Even an unchanged crev needs a successful post-replay read (7.6).
+                self._retry_common = True
                 _LOGGER.debug("static read failed: %s", err)
                 return
             if not self._common_again:
@@ -504,7 +509,16 @@ class SerinController:
         expected = self.expected_id
         if expected is None and self.common is not None:
             expected = self.common.device.device_id
+        state, revision = self.state, self._stream_crev
         document = await self.client.get_common(expected_id=expected)
+        if state is not self.state or (
+            revision != self._stream_crev and document.crev != self._stream_crev
+        ):
+            # Another replay or revision overtook this response (7.6). Never
+            # apply obsolete entity policy while waiting for the next read.
+            self._retry_common = True
+            return document
+        self._retry_common = False
         self.common = document
         self._common_event.set()
         self._emit(Event(EventType.COMMON))

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, override
 
 from aioserin import (
+    BoundaryMessage,
     CommonDocument,
     CondMessage,
     DeviceMessage,
@@ -390,7 +391,10 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 self._track_readings()
                 self.data = self._snapshot()
                 self._set_available(True, None)
-                self.async_sync_described()
+                # The client reads Common after every replay. A restart can
+                # reuse crev, so even an equal number cannot authorize new
+                # diagnostics until that read rebuilds the waiting list (7.6).
+                self._awaiting_support.clear()
                 self.async_update_listeners()
                 self._add_entities()
             case EventType.COMMON:
@@ -423,6 +427,13 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
 
     @callback
     def _on_message(self, message: object) -> None:
+        if (
+            isinstance(message, (BoundaryMessage, UnitMessage, ZoneMessage))
+            and message.crev != self.data.common.crev
+        ):
+            # A live observation can race the static read of a changed schedule.
+            # Keep updating existing entities while admission waits for Common.
+            self._awaiting_support.clear()
         match message:
             case ObsMessage(unit=addr, key=key) if message.known:
                 self._notify(unit_subject(addr))

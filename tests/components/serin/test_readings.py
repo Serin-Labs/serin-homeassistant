@@ -406,6 +406,81 @@ async def test_replacement_during_common_refresh(
     assert state_of(hass, entity_id_of(entity_registry, "u256", OPTIONAL_COIL)) == "24.5"
 
 
+@pytest.mark.parametrize("source", ["replay", "restart", "boundary", "unit", "zone"])
+async def test_polling_revision_before_discovery(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    source: str,
+) -> None:
+    """A replay or live sample can arrive after polling stops but before Common catches up."""
+    controller = hub.controller
+    group = add_coils(hub)
+    for item in group:
+        item["polled"] = True
+    await setup_entry(hass, hub_entry, PLATFORMS)
+    coordinator = hub_entry.runtime_data
+    # This disabled upgrade entry is eligible under the previous revision, too.
+    lev = next(r for r in controller.units[51].readings or [] if r["key"] == "lev1")
+    lev.update(presentation="conditional")
+    await set_group(hass, hub, hub_entry, [lev], True)
+    read_common = coordinator.controller.refresh_common
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed() -> None:
+        started.set()
+        await release.wait()
+        await read_common()
+
+    replay = source in ("replay", "restart")
+    with patch.object(coordinator.controller, "refresh_common", delayed):
+        try:
+            if replay:
+                await mock_hook(hub, "stream/drop")
+                await wait_for(lambda: not coordinator.last_update_success)
+            for item in controller.units[14].readings or []:
+                if item["key"] in COIL_KEYS:
+                    item["polled"] = False
+            lev["polled"] = False
+            # A controller restart can reuse a revision number (§7.6).
+            if source != "restart":
+                controller.bump_crev()
+            if source == "boundary":
+                controller.publish_boundary("heartbeat")
+            elif source == "unit":
+                controller.publish(controller.msg_unit(controller.units[14]))
+            elif source == "zone":
+                controller.publish(controller.msg_zone(controller.zones["z14"]))
+            controller.set_reading(14, COIL_KEYS[0], "16")
+            controller.set_reading(51, "lev1", "28")
+            async with asyncio.timeout(5):
+                await started.wait()
+            controller.set_reading(14, COIL_KEYS[1], "18")
+            controller.set_reading(15, COIL_KEYS[0], "20")
+            await wait_for(lambda: coordinator.data.state.reading(15, COIL_KEYS[0]) is not None)
+            await hass.async_block_till_done()
+            assert entity_id_of(entity_registry, "u14", COIL_KEYS[0]) is None
+            assert entity_id_of(entity_registry, "u14", COIL_KEYS[1]) is None
+            assert (
+                registry_entry(entity_registry, "u51", "lev1").disabled_by
+                is er.RegistryEntryDisabler.INTEGRATION
+            )
+        finally:
+            release.set()
+        # The other unit still polls this group. Apply the retained evidence once safe.
+        await wait_for(lambda: entity_id_of(entity_registry, "u15", COIL_KEYS[0]) is not None)
+        await hass.async_block_till_done()
+    assert entity_id_of(entity_registry, "u14", COIL_KEYS[0]) is None
+    assert entity_id_of(entity_registry, "u14", COIL_KEYS[1]) is None
+    assert (
+        registry_entry(entity_registry, "u51", "lev1").disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+    assert state_of(hass, entity_id_of(entity_registry, "u15", COIL_KEYS[0])) == "20.0"
+
+
 async def test_follow_polling_enabled(
     hass: HomeAssistant,
     hub: RunningMock,
