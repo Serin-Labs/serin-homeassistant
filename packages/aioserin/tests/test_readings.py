@@ -75,6 +75,49 @@ def test_hub_descriptions_and_unit_lists() -> None:
     assert READING_KEYS & set(common.readings) >= {"intake_temp", "compressor_hz", "power"}
 
 
+def test_unit_label_override() -> None:
+    """A unit's name and presentation never leak to another unit sharing the key."""
+    doc = wire_common("hub")
+    top = next(d for d in doc["readings"] if d["key"] == "pipe_temp")
+    top["name"] = "Pipe temperature"
+    indoor = next(u for u in doc["units"] if u["addr"] == 1)
+    outdoor = next(u for u in doc["units"] if u["addr"] == 51)
+    indoor["readings"] = [
+        {
+            "key": "pipe_temp",
+            "polled": True,
+            "name": "Gas pipe temperature",
+            "presentation": "normal",
+        }
+    ]
+    context = {
+        "key": "pipe_temp",
+        "polled": True,
+        "name": "Liquid pipe temperature",
+        "presentation": "conditional",
+    }
+    outdoor["readings"] = [context]
+    common = CommonDocument.parse(doc)
+    assert common.described(1)[0].description.name == "Gas pipe temperature"
+    assert common.described(51)[0].description.name == "Liquid pipe temperature"
+    assert common.readings["pipe_temp"].name == "Pipe temperature"
+    assert common.units[1].readings[0].presentation == "normal"
+    assert common.described(51)[0].presentation == "conditional"
+    assert common.described(51)[0].polled
+    del context["name"]
+    context["presentation"] = "service_only"
+    unnamed = CommonDocument.parse(doc).described(51)[0]
+    assert unnamed.description.name == "Pipe temperature"
+    assert unnamed.presentation == "service_only"
+    bad_overrides: tuple[object, ...] = ("", "   ", None, 7, {}, [])
+    for bad in bad_overrides:
+        context["name"] = bad
+        context["presentation"] = bad
+        fallback = CommonDocument.parse(doc).described(51)[0]
+        assert fallback.description.name == "Pipe temperature"
+        assert fallback.presentation is None
+
+
 def test_power_report_role() -> None:
     doc = wire_common("hub")
     unit = doc["units"][0]

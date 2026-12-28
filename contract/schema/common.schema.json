@@ -118,6 +118,8 @@
       "properties": {
         "key": {"type": "string", "minLength": 1},
         "polled": {"type": "boolean"},
+        "name": {"type": "string", "pattern": "\\S", "description": "English name for this unit only"},
+        "presentation": {"type": "string", "description": "normal, conditional or service_only"},
         "role": {"type": "string", "description": "power_report on operation_on declares a second power source"}
       }
     },

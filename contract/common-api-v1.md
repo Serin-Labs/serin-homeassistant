@@ -714,14 +714,18 @@ carry, each with `polled`.
 |---|---|---|---|
 | `key` | string | req | a key of the top-level `readings` |
 | `polled` | boolean | req | `true` when the controller reads this key from this unit as it is set up now; `false` for a key that only a poll group reads while that group is off |
+| `name` | string | opt | English name for this unit alone. A missing, blank or malformed value leaves the top-level name in force. |
+| `presentation` | string | opt | `normal`, `conditional` or `service_only`. Absence or an unknown word preserves the original enablement rules. |
 | `role` | string | opt | `power_report` marks this unit's `operation_on` as a second report of the power setting (section 8). Ignore absent, malformed and unknown roles. |
 
 Rules:
 
 1. The lists come from what a unit's class and series can carry, not from
    what has been observed, so a reading never changes the document (S31).
-   They change when the firmware changes, when a unit joins or leaves, and
-   when the person changes detailed polling; `crev` then moves (7.6).
+   They change when the firmware changes, when a unit joins or leaves, or
+   when the person changes detailed polling. Identifying a unit's class or
+   series may also change a name or presentation. Each change to the
+   document changes `crev` (7.6). An ordinary sample leaves it alone.
 2. A controller describes readings, not the settings of a unit. A
    setting here is a value stored in the unit to configure it, such as an
    installer setting; a controller leaves such values out of the lists.
@@ -745,8 +749,12 @@ Rules:
 **How the Home Assistant integration shows them (informative).** One
 diagnostic entity for each described key of each unit: a binary sensor for
 `onoff`, a sensor otherwise; an `enum` or `text` reading is a text sensor.
-It is enabled when first seen with `polled` `true` and disabled otherwise.
-When `polled` later becomes `true`, the integration enables an entity it
+For `normal` readings and older producers, the integration enables a new
+entity when `polled` is `true`. A `conditional` reading also needs a current,
+valid observation showing support before first automatic enablement.
+A `service_only` reading remains available for manual enablement. These
+choices leave `polled` as the configured source, independent of presentation.
+When a reading qualifies later, the integration enables an entity it
 disabled itself; it never changes one the person enabled or disabled, and
 it does not disable an entity when `polled` becomes `false`. Its unique
 identity is the controller's `device_id`, the unit's `equipment_id` and
@@ -1449,7 +1457,7 @@ S32 added, when the design made the static read a static view
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
-| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
+| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled` and optional `name`, `presentation`, `role`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
 
 ## Appendix B: problem types
 
@@ -1538,5 +1546,5 @@ depends on each:
 | N8 | 7.5.4, 10.8 | The filter reset is offered while the unit's element is listed and available and its `filter_sign` reading is `current` and `valid`, lit or clear |
 | N9 | 8.1, 11.1 | A unit's entities follow its `reach` (`reachable` only); its issue entities follow only the controller's stream, so an unreachable unit's issues stay visible |
 | N10 | 10.6 | `409 stale-request-id` gets one new request id and one retry; a lost transport answer to a `POST` is sent once more with the same request id, which the controller does not admit twice (10.2) |
-| N11 | 7.7 | A described reading is read leniently, element by element: an element that is not an object, or lacks a non-empty string `key` or `name`, or a string `kind`, is skipped; a second element with the same key is skipped; a unit's key with no description at the top is skipped; a `polled` that is not a boolean is `false`; a `kind` the client does not know is `text`. A malformed `readings` never fails the static read |
+| N11 | 7.7 | A described reading is read leniently, element by element: an element that is not an object, or lacks a non-empty string `key` or `name`, or a string `kind`, is skipped; a second element with the same key is skipped; a unit's key with no description at the top is skipped; a `polled` that is not a boolean is `false`; a `kind` the client does not know is `text`. A malformed `readings` never fails the static read. A unit's missing, blank or malformed name falls back to the shared description. Ignore malformed or unknown `presentation` and `role` values. |
 | N12 | 7.7 | Home Assistant's pressure class has no MPa, so a `pressure` reading in `MPa` is shown in kPa (the value times 1000), as serin-multi's own MQTT discovery does; a unit the class does not accept leaves the entity without a device class. Display precision comes from `quantity`, as the document carries none: 1 decimal for `room_temperature`, `temperature`, `temperature_delta` and `current`; 0 for `frequency`, `voltage`, `percent`, `pulse` and `step`; 0 for `pressure` (2 in bar, atm or inHg), so a kPa value converted to psi has 0 too; none for `number` and an unknown word, which show as received. Home Assistant adjusts it when it converts a unit and applies it only where a state is shown; the state holds the unrounded value |

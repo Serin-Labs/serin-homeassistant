@@ -663,6 +663,20 @@ class Controller:
         # 7.6: the at-once boundary carries the news; no zone or unit message.
         self.publish_boundary("heartbeat")  # S18
 
+    def set_reading_name(self, addr: int, key: str, name: str | None) -> None:
+        """Apply a unit-specific name, as when a controller learns the series (§7.7)."""
+        for element in self.units[addr].readings or []:
+            if element["key"] == key:
+                if element.get("name") == name:
+                    return
+                if name is None:
+                    del element["name"]
+                else:
+                    element["name"] = name
+                self.readings_changed()
+                return
+        raise KeyError(f"unit {addr} carries no described key {key!r}")
+
     def set_polled(self, addr: int, key: str, polled: bool) -> None:
         """A person changed detailed polling: one key's `polled` (7.7). Moves `crev`."""
         for element in self.units[addr].readings or []:

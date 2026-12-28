@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
@@ -348,6 +348,8 @@ class UnitReading:
     #: ``False`` while only a poll group that is off reads it.
     polled: bool
     role: str | None = None
+    name: str | None = None
+    presentation: str | None = None
 
     @staticmethod
     def parse(value: Any) -> UnitReading | None:
@@ -359,7 +361,17 @@ class UnitReading:
         if not isinstance(key, str) or not key:
             return None
         role = value.get("role")
-        return UnitReading(key, polled is True, role if role == "power_report" else None)
+        name = value.get("name")
+        presentation = value.get("presentation")
+        return UnitReading(
+            key=key,
+            polled=polled is True,
+            role=role if role == "power_report" else None,
+            name=name.strip() if isinstance(name, str) and name.strip() else None,
+            presentation=presentation
+            if presentation in ("normal", "conditional", "service_only")
+            else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,6 +380,7 @@ class DescribedReading:
 
     description: ReadingDescription
     polled: bool
+    presentation: str | None = None
 
     @property
     def key(self) -> str:
@@ -557,11 +570,15 @@ class CommonDocument:
         unit = self.units.get(addr)
         if unit is None:
             return ()
-        return tuple(
-            DescribedReading(self.readings[r.key], r.polled)
-            for r in unit.readings
-            if r.key in self.readings
-        )
+        result: list[DescribedReading] = []
+        for reading in unit.readings:
+            description = self.readings.get(reading.key)
+            if description is None:
+                continue
+            if reading.name is not None:
+                description = replace(description, name=reading.name)
+            result.append(DescribedReading(description, reading.polled, reading.presentation))
+        return tuple(result)
 
     def zone(self, zone_id: str) -> Zone | None:
         return self.zones.get(zone_id)
