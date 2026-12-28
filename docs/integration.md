@@ -78,7 +78,11 @@ On M-NET, update both the controller and the integration to see **Power
 The climate entity uses the newer power reading. Older firmware leaves this
 reading labeled **Running**, and the climate entity uses the primary power
 reading alone. The status report cannot tell you whether the compressor
-is running.
+is running. Use a fresh **Compressor frequency** above zero to
+check compressor activity. **Outdoor unit mode** shows the mode. The
+older **Outdoor unit running** flag can read Off during heating.
+**Thermostat demand** tells you whether the indoor unit is calling for
+conditioning.
 
 **Recorded fault** shows an issue the controller has recorded. Current
 M-NET firmware has no live fault source for opening a new issue. An old
@@ -165,6 +169,14 @@ The climate entity of a zone can:
 The options in each list are the options that the zone's units accept. The
 controller's web page sets which modes and positions a zone shows.
 
+For a combined mode and temperature request, Serin checks the target
+against the new mode before sending a change. It waits for the unit to
+report that mode before sending the temperature. If only the mode takes
+effect, check the reported mode and setpoint before trying again.
+Fahrenheit controls use 1 °F steps on half-degree Celsius equipment and
+2 °F steps on whole-degree equipment. The integration rounds an in-range
+target to the nearest supported Celsius value.
+
 The **Reset filter sign** button appears when the unit first offers the
 command. It becomes unavailable when the unit withdraws the command.
 Select it after you clean the filter.
@@ -238,9 +250,12 @@ automation:
   web page.
 - The integration does not change the controller's settings, zones or
   names. Use the controller's web page.
-- If the controller also publishes to Home Assistant through MQTT, each
-  zone shows two times. Turn off MQTT discovery on the controller, or
-  disable the MQTT entities.
+- If you use both integrations, each zone can appear twice. To keep
+  MQTT for other consumers, open **Settings → Integrations → MQTT broker**
+  on a controller that offers **Home Assistant discovery** and clear that
+  option. This removes its MQTT entities from Home Assistant and can lose
+  custom names. To keep those entries, disable them in Home Assistant
+  instead.
 - Home Assistant sends one command at a time to a controller.
 - A service reading has the name that the controller gives it, in English.
   The controller does not send the display precision or the words that a
