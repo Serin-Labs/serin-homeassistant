@@ -176,6 +176,86 @@ async def test_crev_change_reads_the_document_again(
     assert controller.state.zone_shown("z1") == 2
 
 
+async def test_wait_ready_needs_common_from_the_current_replay(
+    session: aiohttp.ClientSession,
+    hub: RunningMock,
+    hub_client: SerinClient,
+    make_controller: ControllerFactory,
+) -> None:
+    """A delayed static response from a lost stream cannot complete setup."""
+    read = hub_client.get_common
+    first = asyncio.Event()
+    second = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed(**kwargs: Any) -> CommonDocument:
+        document = await read(**kwargs)
+        if not first.is_set():
+            first.set()
+            await events.wait_count(EventType.DISCONNECTED, 1)
+        else:
+            second.set()
+            await release.wait()
+        return document
+
+    with patch.object(hub_client, "get_common", delayed):
+        controller, events = await make_controller(hub_client, ready=False)
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            waiter = tasks.create_task(controller.wait_ready())
+            await first.wait()
+            await hook(session, hub, "stream/drop")
+            await second.wait()
+            assert events.count(EventType.SYNCED) == 2
+            assert not waiter.done()
+            assert events.count(EventType.COMMON) == 0
+            release.set()
+        assert controller.available
+        assert events.count(EventType.COMMON) == 1
+
+
+@pytest.mark.parametrize("reconnect", [False, True])
+async def test_wait_ready_does_not_reuse_previous_common(
+    session: aiohttp.ClientSession,
+    hub: RunningMock,
+    hub_client: SerinClient,
+    reconnect: bool,
+) -> None:
+    """Neither a standalone read nor a successful previous replay counts."""
+    controller = SerinController(hub_client, backoff_min=0)
+    read = hub_client.get_common
+    pending = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed(**kwargs: Any) -> CommonDocument:
+        pending.set()
+        await release.wait()
+        return await read(**kwargs)
+
+    try:
+        if reconnect:
+            await controller.start()
+            await controller.wait_ready(timeout=5)
+        else:
+            assert await controller.refresh_common() is controller.common
+        previous = controller.common
+        with patch.object(hub_client, "get_common", delayed):
+            if reconnect:
+                await hook(session, hub, "stream/drop")
+            else:
+                await controller.start()
+            await asyncio.wait_for(pending.wait(), timeout=5)
+            assert controller.available
+            with pytest.raises(TimeoutError):
+                await controller.wait_ready(timeout=0.05)
+            release.set()
+            await controller.wait_ready(timeout=5)
+            assert controller.common is not previous
+    finally:
+        await controller.stop()
+    with pytest.raises(SerinNotReadyError):
+        await controller.wait_ready(timeout=1)
+
+
 async def test_replay_refresh_retries_after_failure(
     session: aiohttp.ClientSession,
     hub: RunningMock,
@@ -352,6 +432,14 @@ async def test_identity_mismatch_stops(
     stopped = await events.wait_for(lambda e: e.type is EventType.STOPPED)
     assert isinstance(stopped.error, SerinIdentityMismatchError)
     with pytest.raises(SerinIdentityMismatchError):
+        await controller.wait_ready(timeout=1)
+
+
+async def test_stop_before_stream_task_starts(hub_client: SerinClient) -> None:
+    controller = SerinController(hub_client)
+    await controller.start()
+    await controller.stop()
+    with pytest.raises(SerinNotReadyError):
         await controller.wait_ready(timeout=1)
 
 
