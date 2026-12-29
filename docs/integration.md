@@ -74,6 +74,12 @@ with one unit is one device.
 A unit shows only the readings it sends. Power and energy sensors show for
 units that send them.
 
+On M-NET, changing a unit's address keeps its identity and history. When
+you declare a replacement, the zone keeps its climate entity. New readings
+on the replacement use entity IDs that include the controller and equipment
+numbers to keep their history separate. Check automations that reference
+the old unit's readings.
+
 On M-NET, update both the controller and the integration to see **Power
 (status report)**. The controller identifies this as a second power report.
 The climate entity uses the newer power reading. Older firmware leaves this

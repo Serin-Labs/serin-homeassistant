@@ -198,7 +198,9 @@ class SerinIssue(SerinEntity, BinarySensorEntity):
             identifier = topology.controller
         else:
             unique_id = f"{topology.unit_keys[unit.addr]}_{description.key}"
-            super().__init__(coordinator, unit_subject(unit.addr), unique_id)
+            super().__init__(
+                coordinator, unit_subject(unit.addr), unique_id, equipment_id=unit.equipment_id
+            )
             self.subject_addr = unit.addr
             identifier = topology.units[unit.addr]
         self._attr_device_info = self._device_info(identifier)

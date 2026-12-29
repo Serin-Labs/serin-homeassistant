@@ -72,7 +72,11 @@ async def test_entity_labels(hass: HomeAssistant) -> None:
         "sensor.outdoor_temperature.name": "Outdoor air temperature",
         "sensor.compressor_frequency.name": "Compressor frequency",
         "climate.zone.state_attributes.fan_mode.state.mid_high": "Medium high",
-        "climate.zone.state_attributes.swing_mode.state.pos1": "Position 1 (highest)",
+        "climate.zone.state_attributes.swing_mode.state.pos1": "Ceiling",
+        "climate.zone.state_attributes.swing_mode.state.pos2": "High",
+        "climate.zone.state_attributes.swing_mode.state.pos3": "Middle",
+        "climate.zone.state_attributes.swing_mode.state.pos4": "Low",
+        "climate.zone.state_attributes.swing_mode.state.pos5": "Floor",
         "climate.zone.state_attributes.swing_horizontal_mode.state.stopped": "Stopped",
     }
     for key, label in labels.items():
