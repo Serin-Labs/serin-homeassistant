@@ -44,8 +44,10 @@ rules:
   action-exceptions: done
   config-entry-unloading: done
   docs-configuration-parameters:
-    status: exempt
-    comment: The integration has no options flow.
+    status: done
+    comment: >
+      The Follow detailed polling section in docs/integration.md describes
+      both the option and the selection of managed readings.
   docs-installation-parameters: done
   entity-unavailable: done
   integration-owner: done
@@ -76,7 +78,9 @@ rules:
   entity-disabled-by-default:
     status: done
     comment: >
-      Running, and each service reading the controller does not read now.
+      Running or Power (status report), the Filter sign reset event,
+      service-only readings and readings the controller does not poll
+      are disabled by default.
   entity-translations:
     status: done
     comment: >
