@@ -159,6 +159,12 @@
       },
       "compressor_frequency": {
         "default": "mdi:sine-wave"
+      },
+      "last_restart": {
+        "default": "mdi:restart"
+      },
+      "restart_reason": {
+        "default": "mdi:restart-alert"
       }
     },
     "update": {

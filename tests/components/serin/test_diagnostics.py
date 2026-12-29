@@ -39,3 +39,10 @@ async def test_diagnostics_token_redacted(
     assert north["defrost"] == {"polled": True, "platform": "binary_sensor", "disabled_by": None}
     assert diagnostics["readings"]["51"]["pressure_high"]["value"] == "2.71"
     assert "service_counter" not in diagnostics["readings"]["1"]
+    # The controller's health (6.1), as last read.
+    health = diagnostics["health"]
+    assert health["read"] is True
+    assert health["answer"]["reset_reason_word"] == "poweron"
+    assert health["answer"]["wifi_rssi_dbm"] == -58
+    assert health["answer"]["has_wifi_signal"] is True
+    assert 86400 <= health["answer"]["uptime_s"] <= 86460

@@ -1,5 +1,6 @@
 """Diagnostics of a Serin controller, with credentials and identities redacted."""
 
+from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -21,6 +22,7 @@ async def async_get_config_entry_diagnostics(
     controller = coordinator.controller
     state = coordinator.data.state
     common = coordinator.data.common
+    health = coordinator.health
     registry = er.async_get(hass)
     described: dict[int, dict[str, dict[str, Any]]] = {}
     for (addr, key), item in described_entities(coordinator.data).items():
@@ -42,6 +44,12 @@ async def async_get_config_entry_diagnostics(
             "crev": controller.crev,
             "bus_hint": controller.bus_hint,
             "error": repr(controller.error) if controller.error is not None else None,
+        },
+        # The controller's health (contract 6.1): whether the last read
+        # succeeded, and its answer; none when the route is not served.
+        "health": {
+            "read": health.last_update_success,
+            "answer": asdict(health.data) if health.data is not None else None,
         },
         "common": async_redact_data(coordinator.data.common.raw, {"device_id", "name"}),
         "units": {

@@ -38,6 +38,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SerinConfigEntry) -> boo
     # Before the platforms, so a described reading enabled now gets its
     # entity at once and a stale one is gone (contract 7.7).
     coordinator.async_sync_described()
+    # One read says whether the controller serves its health and which
+    # members it sends (contract 6.1). A read that fails does not stop the
+    # setup: the sensor platform waits for the first answer.
+    await coordinator.health.async_refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_remove_stale_devices()
     return True
