@@ -385,7 +385,7 @@ class MockServer:
             subject = int(request.match_info["subject"])
         except ValueError:
             return problem(400, None, "Malformed subject")
-        if def_ not in KNOWN_DEFS:
+        if def_ not in KNOWN_DEFS and def_ not in (self.controller.controller_issue_defs or []):
             return problem(404, "no-such-condition", "No such condition")
         issue = self.controller.issues.get((def_, subject))
         if issue is None:

@@ -409,6 +409,7 @@ stream shows a `crev` other than the document's (section 7.6).
 | `units` | array | req | one unit object per unit (7.3) |
 | `zones` | array | req | one zone object per zone (7.4) |
 | `readings` | array | opt | one description per described key (7.7) |
+| `controller_issue_defs` | array of strings | opt | supported controller issue definitions (11.1). When absent, only `bus_down` is implied |
 
 `common.version` `0` means the controller serves a draft: some members of
 version 1 are not served yet. A client does not set up with it (section 3),
@@ -607,6 +608,13 @@ named `heat` and `cool` rather than put in `ranges`, whose keys are modes.
   with `setpoint_band` offered shows the two.
 
 #### 7.5.3 Fan and vane words
+
+A unit or zone's `fan` constraint may include `stage_count`, a positive
+integer giving the verified number of fixed speeds. Automatic speed is
+separate. A missing or null value means the count is unknown. A client
+may use a known count to label speeds. It takes the actual command words
+from `enum` even if some speeds are unavailable. The number of offered
+words does not establish the count.
 
 **Owner ruling (R1): one vocabulary.** The words of the table in 7.5 are
 the Common API's. Each firmware maps its own words onto them, lists only
@@ -1355,12 +1363,27 @@ wait.
 
 ### 11.1 Definitions and subjects
 
-The Common API names three definitions. A client ignores issues of any
-other definition.
+Every controller supports `bus_down`. Other controller definitions in
+the table require an explicit declaration in `controller_issue_defs`
+(7.1). A producer that sends the array lists `bus_down` and each supported
+controller definition once. The list describes capability and stays fixed
+through issue transitions. A change of support changes `crev` (7.6).
+
+Ignore unknown definitions, undeclared optional controller definitions
+and controller issues carrying a nonzero subject or a `subject_kind`.
+For a supported definition, `present` includes a restored occurrence.
+`cleared` turns it off. Absence establishes a clear state only after a
+complete replay for the current capabilities. A connection loss does
+not clear an issue. Only `bus_down` signals loss of the link to units.
+None of the controller definitions admits the clear action in 11.3.
 
 | `def` | Subject | Meaning |
 |---|---|---|
 | `bus_down` | `0`, the controller | the controller cannot reach the units' bus or link |
+| `bus_degraded` | `0`, the controller | bus errors persist while the link is up |
+| `state_persist_failed` | `0`, the controller | the controller could not save its state |
+| `ctl_addr_occupied` | `0`, the controller | another device uses the controller's address |
+| `group_map_changed` | `0`, the controller | the group map changed (informational) |
 | `unit_unreachable` | a unit | the unit stopped answering |
 | `unit_fault_recorded` | a unit | the unit recorded a fault. `fault_code` carries it while the controller holds the evidence (9.8). It stays until it is cleared (11.3) or the unit's input changes |
 

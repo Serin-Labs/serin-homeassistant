@@ -18,6 +18,13 @@ JSON = dict[str, Any]
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "contract" / "schema"
 COMMON_VERSION = 1
+CONTROLLER_ISSUES = (
+    "bus_down",
+    "bus_degraded",
+    "state_persist_failed",
+    "ctl_addr_occupied",
+    "group_map_changed",
+)
 
 REACH = {"reachable", "unreachable", "unknown"}
 CLIMATE_ACTION = {"off", "idle", "heating", "cooling", "drying", "fan", "preheating", "defrosting"}
@@ -436,8 +443,9 @@ def check_capture(messages: list[JSON], replay_end: int | None, common: Any) -> 
                     f"stream cond {msg.get('def')}: subject {subject} is no unit's addr{hint} "
                     "(S28: address subjects must name a unit)"
                 )
-            if msg.get("def") == "bus_down" and subject != 0:
-                out.append(f"stream cond bus_down: subject {subject}, expected 0")
+            definition = msg.get("def")
+            if definition in CONTROLLER_ISSUES and (subject != 0 or "subject_kind" in msg):
+                out.append(f"stream cond {definition}: expected subject 0 without subject_kind")
         if t == "boundary":
             crev = (common.get("common") or {}).get("crev")
             if msg.get("crev") != crev:
