@@ -37,6 +37,7 @@ from .coordinator import (
     unit_subject,
     zone_subject,
 )
+from .health import SerinHealthCoordinator
 from .readings import current_reading
 
 
@@ -82,6 +83,27 @@ class SerinControllerEntity(SerinEntity):
     def __init__(self, coordinator: SerinCoordinator, unique_id: str) -> None:
         super().__init__(coordinator, CONTROLLER, unique_id)
         self._attr_device_info = self._device_info(coordinator.data.topology.controller)
+
+
+class SerinHealthEntity(CoordinatorEntity[SerinHealthCoordinator]):
+    """An entity of the controller's health (contract 6.1): diagnostic, and
+    disabled until a person enables it, so that a controller nobody asks
+    about its health is not read for it. Unavailable while the last read
+    failed or the stream is lost."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, coordinator: SerinCoordinator, unique_id: str) -> None:
+        super().__init__(coordinator.health)
+        self._attr_unique_id = f"{coordinator.device_id}_{unique_id}"
+        self._attr_device_info = coordinator.device_info(coordinator.data.topology.controller)
+
+    @property
+    @override
+    def available(self) -> bool:
+        return super().available and self.coordinator.data is not None
 
 
 class SerinUnitEntity(SerinEntity):
