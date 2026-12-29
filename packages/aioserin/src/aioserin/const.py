@@ -238,11 +238,24 @@ class IssueDef(StrEnum):
     """The issue definitions of the Common API (contract 11.1)."""
 
     BUS_DOWN = "bus_down"
+    BUS_DEGRADED = "bus_degraded"
+    STATE_PERSIST_FAILED = "state_persist_failed"
+    CTL_ADDR_OCCUPIED = "ctl_addr_occupied"
+    GROUP_MAP_CHANGED = "group_map_changed"
     UNIT_UNREACHABLE = "unit_unreachable"
     UNIT_FAULT_RECORDED = "unit_fault_recorded"
 
 
 ISSUE_DEFS: Final = frozenset(d.value for d in IssueDef)
+CONTROLLER_ISSUES: Final = frozenset(
+    {
+        IssueDef.BUS_DOWN.value,
+        IssueDef.BUS_DEGRADED.value,
+        IssueDef.STATE_PERSIST_FAILED.value,
+        IssueDef.CTL_ADDR_OCCUPIED.value,
+        IssueDef.GROUP_MAP_CHANGED.value,
+    }
+)
 
 #: Stream close codes (contract 9.2).
 CLOSE_AUTHENTICATION_REQUIRED: Final = 4002

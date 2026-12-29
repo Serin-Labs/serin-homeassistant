@@ -399,6 +399,12 @@ def test_message_kinds() -> None:
     assert state.seen_seq == 9
     assert state.apply(cond)
     assert state.bus_down
+    for definition in ("bus_down", "bus_degraded", "group_map_changed"):
+        present = replace(cond, def_=definition)
+        assert state.apply(present)
+        assert not state.apply(replace(present, state="cleared", subject=3))
+        assert not state.apply(replace(present, state="cleared", subject_kind="addr"))
+        assert state.issue(definition, 0) is present
     assert not state.apply(other)
     zone = parse_message(
         {"t": "zone", "n": 6, "id": "z1", "name": "", "lead": 1, "shown": 1, "members": [1],
@@ -550,3 +556,40 @@ def test_outcome_categories_and_raising() -> None:
         raise_for_outcome(odd)
     with pytest.raises(SerinProtocolError):
         CommandResult.from_document([], source="post", kind=Kind.POWER, value="on")
+
+
+def test_declared_controller_issues() -> None:
+    doc = wire_common("hub")
+    assert CommonDocument.parse(doc).controller_issue_defs == {"bus_down"}
+    doc["controller_issue_defs"] = [
+        "bus_down",
+        "bus_degraded",
+        "state_persist_failed",
+        "group_map_changed",
+        "ctl_addr_occupied",
+        "unit_unreachable",
+        "future_issue",
+        "bus_down",
+    ]
+    assert CommonDocument.parse(doc).controller_issue_defs == {
+        "bus_down",
+        "bus_degraded",
+        "state_persist_failed",
+        "group_map_changed",
+        "ctl_addr_occupied",
+    }
+    for malformed in ("bus_degraded", [True, {}], None, []):
+        doc["controller_issue_defs"] = malformed
+        assert CommonDocument.parse(doc).controller_issue_defs == {"bus_down"}
+
+
+def test_fan_stage_count_is_optional_and_does_not_set_options() -> None:
+    raw: dict[str, Any] = {"kind": "fan", "available": True, "basis": "test", "enum": ["high"]}
+    assert Constraint.parse(raw).stage_count is None
+    for count in (3, 4):
+        fan = Constraint.parse(dict(raw, stage_count=count))
+        assert fan.stage_count == count
+        assert fan.options == ("high",)
+    for missing in (None, True, 3.5, "3", 0, -1):
+        assert Constraint.parse(dict(raw, stage_count=missing)).stage_count is None
+    assert Constraint.parse(dict(raw, kind="vane", stage_count=3)).stage_count is None

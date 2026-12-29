@@ -396,3 +396,47 @@ def test_checks_find_described_reading_breaks() -> None:
     found = check_capture(values, len(values) - 1, common)
     assert "stream obs unit 51 discharge_temp: value '71,5' is not decimal text" in found
     assert "stream obs unit 51 defrost: value 'maybe' is not on or off" in found
+
+
+def test_controller_issues_and_fan_stage_count() -> None:
+    from serin_mock.fixtures import FixtureError, expand
+    from serin_mock.state import Controller
+
+    fixture = json.loads((FIXTURES_DIR / "single.json").read_text(encoding="utf-8"))
+    original = Controller(expand(fixture)).common()
+    assert "controller_issue_defs" not in original
+    for invalid in (None, ["bus_degraded"], ["bus_down"] * 2, ["bus_down", "unit_unreachable"]):
+        with pytest.raises(FixtureError, match="controller_issue_defs"):
+            expand(dict(fixture, controller_issue_defs=invalid))
+        assert check_common(dict(original, controller_issue_defs=invalid))
+    fixture["controller_issue_defs"] = ["bus_down", "bus_degraded", "future_issue"]
+    fixture["issues"] = [
+        {"def": "bus_degraded", "subject": 0, "occurrence_id": 2, "state": "present"}
+    ]
+    ctrl = Controller(expand(fixture))
+    before = ctrl.common()
+    assert before["controller_issue_defs"] == fixture["controller_issue_defs"]
+    assert not check_common(before)
+    messages = ctrl.replay()
+    end = len(messages) - 1
+    messages.append(ctrl.msg_boundary("heartbeat"))
+    for i, msg in enumerate(messages, 1):
+        msg["n"] = i
+    assert not check_capture(messages, end, before)
+    issue = next(m for m in messages if m.get("def") == "bus_degraded")
+    issue["subject"] = 1
+    assert check_capture(messages, end, before)
+    issue.update(subject=0, subject_kind="addr")
+    assert check_capture(messages, end, before)
+    assert ctrl.clear_issue("bus_degraded", 0)
+    assert ctrl.common() == before
+    fixture["issues"][0]["subject"] = 1
+    with pytest.raises(FixtureError, match="subject zero"):
+        expand(fixture)
+
+    fan = next(c for c in before["zones"][0]["constraints"] if c["kind"] == "fan")
+    for count in (None, 3, 4):
+        fan["stage_count"] = count
+        assert not check_common(before)
+    fan["stage_count"] = 0
+    assert check_common(before)

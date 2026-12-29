@@ -37,6 +37,7 @@ A fixture is the mock's input, not a wire document. Its members:
 | `readings` | optional: the top-level descriptions of described readings, as in `GET /api/v1/common` (contract 7.7). Left out, the document has no `readings` member |
 | `zones` | `id` and `name`; optional `constraints` (a set name, held fixed), otherwise those of the unit the zone shows, without `filter_reset` (contract S32). Members are the indoor units whose `zone_id` names the zone, the lowest address leading |
 | `units` | `addr`, optional `equipment_id` (default `addr`), `cls`, optional `model` (left out where the firmware has no name for the unit, as on the hub), `zone_id`, optional `name`, `constraints` (a set name), `obs` (key to value text), optional `reach` (default `reachable`), optional `climate_action` (default derived from the readings), optional `obs_age_s` (how old its readings are at start), optional `readings` (`[{"key", "polled"}]`, each key described at the top; left out, the unit object has no `readings` member) |
+| `controller_issue_defs` | Optional list of controller issue definitions, including `bus_down`. Omit to exercise an older producer. Controller issues have subject zero. |
 | `issues` | `cond` members: `def`, `subject` (`0`, or a unit's `addr`), `state`, `occurrence_id`, and `fault_code` where the controller still holds it |
 
 The mock fills in `available` on `filter_reset` (true while the unit has a
