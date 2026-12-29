@@ -205,8 +205,7 @@ class SerinController:
         self._boundary_event = asyncio.Event()
         self._outcome_event = asyncio.Event()
         self._synced_event = asyncio.Event()
-        self._common_event = asyncio.Event()
-        self._stopped_event = asyncio.Event()
+        self._ready_or_stopped = asyncio.Event()
         self._fatal_pending: SerinError | None = None
         self._reached_sync = False
 
@@ -280,6 +279,7 @@ class SerinController:
         if self._task is not None and not self._task.done():
             return
         self._stopping = False
+        self._ready_or_stopped.clear()
         self._task = asyncio.create_task(self._run_quietly(), name="aioserin-stream")
 
     async def _run_quietly(self) -> None:
@@ -287,26 +287,16 @@ class SerinController:
             await self.run()
 
     async def wait_ready(self, timeout: float | None = None) -> None:
-        """Wait for the first ``replay_end`` and static read. Raises the
-        controller's error when it stopped first."""
+        """Wait for the current replay and its subsequent static read (7.6).
 
-        async def ready() -> None:
-            waits: list[asyncio.Future[bool]] = [
-                asyncio.ensure_future(self._synced_event.wait()),
-                asyncio.ensure_future(self._common_event.wait()),
-            ]
-            stopped: asyncio.Future[bool] = asyncio.ensure_future(self._stopped_event.wait())
-            try:
-                pending: set[asyncio.Future[bool]] = {*waits, stopped}
-                while not all(w.done() for w in waits):
-                    _, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-                    if stopped.done():
-                        raise self.error or SerinNotReadyError("the controller stopped")
-            finally:
-                for future in (*waits, stopped):
-                    future.cancel()
-
-        await asyncio.wait_for(ready(), timeout)
+        Raise the controller's error if it stops first.
+        """
+        async with asyncio.timeout(timeout):
+            # A disconnect can clear readiness before a woken waiter runs.
+            while not self._ready_or_stopped.is_set():
+                await self._ready_or_stopped.wait()
+            if not self.available:
+                raise self.error or SerinNotReadyError("the controller stopped")
 
     async def stop(self) -> None:
         """Close the stream and stop attaching again."""
@@ -320,6 +310,8 @@ class SerinController:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, SerinError):
                 await task
+            # Cancellation before run() starts bypasses its finally block.
+            self._ready_or_stopped.set()
         common = self._common_task
         if common is not None:
             common.cancel()
@@ -333,7 +325,7 @@ class SerinController:
         lost stream ends it."""
         self.error = None
         self._fatal_pending = None
-        self._stopped_event.clear()
+        self._ready_or_stopped.clear()
         backoff = self.backoff_min
         try:
             while not self._stopping:
@@ -363,7 +355,7 @@ class SerinController:
                     await asyncio.sleep(delay * (0.8 + 0.4 * random.random()))
                     backoff = min(backoff * 2, self.backoff_max)
         finally:
-            self._stopped_event.set()
+            self._ready_or_stopped.set()
             self._emit(Event(EventType.STOPPED, error=self.error))
 
     async def _attach(self) -> None:
@@ -416,6 +408,7 @@ class SerinController:
             self.connected = False
             self.synced = False
             self._synced_event.clear()
+            self._ready_or_stopped.clear()
             if not ws.closed:
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(ws.close(), self.client.request_timeout)
@@ -485,7 +478,7 @@ class SerinController:
         self._common_task = asyncio.create_task(self._common_loop(), name="aioserin-common")
 
     async def _common_loop(self) -> None:
-        while True:
+        while self.available:
             self._common_again = False
             try:
                 await self.refresh_common()
@@ -509,18 +502,21 @@ class SerinController:
         expected = self.expected_id
         if expected is None and self.common is not None:
             expected = self.common.device.device_id
-        state, revision = self.state, self._stream_crev
+        ws, state, revision = self._ws, self.state, self._stream_crev
         document = await self.client.get_common(expected_id=expected)
-        if state is not self.state or (
-            revision != self._stream_crev and document.crev != self._stream_crev
+        # The previous state remains visible until the next replay_end. A
+        # response from its closed connection is already obsolete (7.6).
+        if (
+            ws is not self._ws
+            or state is not self.state
+            or (revision != self._stream_crev and document.crev != self._stream_crev)
         ):
-            # Another replay or revision overtook this response (7.6). Never
-            # apply obsolete entity policy while waiting for the next read.
             self._retry_common = True
             return document
         self._retry_common = False
         self.common = document
-        self._common_event.set()
+        if self.available:
+            self._ready_or_stopped.set()
         self._emit(Event(EventType.COMMON))
         return document
 
