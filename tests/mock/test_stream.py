@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import aiohttp
+import pytest
 
 from serin_conformance.checks import check_capture, check_common
 from serin_mock import RunningMock, start_mock
@@ -144,6 +145,71 @@ async def test_readings_leave_the_static_read_alone(hub: RunningMock, hub_token:
     fr = next(c for c in common["units"][3]["constraints"] if c["kind"] == "filter_reset")
     assert fr["available"] is True  # S12: a sign of any age
     assert check_common(common) == []
+
+
+@pytest.fixture
+def mixed_contexts(hub: RunningMock) -> RunningMock:
+    """The hub with a shared indoor/outdoor key and two outdoor series."""
+    controller = hub.controller
+    controller.add_described(51, "pipe_temp", True)
+    for addr in (51, 52):
+        controller.add_described(
+            addr,
+            "compressor_temp",
+            True,
+            {
+                "name": "Compressor temperature",
+                "unit": "°C",
+                "kind": "number",
+                "quantity": "temperature",
+            },
+        )
+    controller.set_reading_name(1, "pipe_temp", "Gas pipe temperature")
+    controller.set_reading_name(51, "pipe_temp", "Liquid pipe temperature")
+    return hub
+
+
+async def test_unit_metadata_types(mixed_contexts: RunningMock) -> None:
+    doc = mixed_contexts.controller.common()
+    indoor = doc["units"][0]["readings"]
+    assert check_common(doc) == []
+    indoor[0]["name"] = 7
+    assert check_common(doc)
+    del indoor[0]["name"]
+    indoor[0]["presentation"] = []
+    assert check_common(doc)
+
+
+async def test_unit_label_override(mixed_contexts: RunningMock, hub_token: str) -> None:
+    """S33: a newly identified series changes a unit label once, an observation never does."""
+    mock = mixed_contexts
+    stream = await Stream(mock, hub_token).open()
+    replay = await stream.replay()
+    before = await common_bytes(mock, hub_token)
+    mock.controller.set_reading(51, "compressor_temp", "42.5")
+    await stream.until(is_t("obs", key="compressor_temp"))
+    assert await common_bytes(mock, hub_token) == before
+    mock.controller.set_reading_name(51, "compressor_temp", "Compressor surface temperature")
+    boundary = await stream.until(
+        lambda m: m["t"] == "boundary" and m["crev"] != replay[-1]["crev"]
+    )
+    after = await common_bytes(mock, hub_token)
+    doc = json.loads(after)
+    assert check_common(doc) == []
+    assert doc["common"]["crev"] == boundary["crev"]
+    assert doc["readings"] == json.loads(before)["readings"]
+    labels = {
+        (u["addr"], row["key"]): row.get("name")
+        for u in doc["units"]
+        for row in u.get("readings", [])
+    }
+    assert labels[1, "pipe_temp"] == "Gas pipe temperature"
+    assert labels[51, "pipe_temp"] == "Liquid pipe temperature"
+    assert labels[51, "compressor_temp"] == "Compressor surface temperature"
+    assert labels[52, "compressor_temp"] is None
+    mock.controller.set_reading_name(51, "compressor_temp", "Compressor surface temperature")
+    assert await common_bytes(mock, hub_token) == after
+    await stream.close()
 
 
 async def test_a_configuration_change_changes_the_bytes_and_crev(

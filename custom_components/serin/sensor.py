@@ -4,7 +4,7 @@ section 8) and the described ones that are not on or off (7.7)."""
 from dataclasses import dataclass
 from typing import override
 
-from aioserin import DescribedReading, ObsMessage, ReadingKey, ReadingKind, Unit, Validity
+from aioserin import DescribedReading, ObsMessage, ReadingKey, ReadingKind, Unit
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -23,8 +23,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
-from .entity import SerinReadingEntity, SerinUnitEntity
-from .readings import described_entities, sensor_meta
+from .entity import SerinControllerEntity, SerinReadingEntity, SerinUnitEntity
+from .readings import current_reading, sensor_meta
 
 PARALLEL_UPDATES = 0
 
@@ -84,6 +84,7 @@ async def async_setup_entry(
     send later gets its sensor then. A sensor for each described reading that
     is not on or off, from the static read's lists (7.7)."""
     coordinator = entry.runtime_data
+    async_add_entities([SerinFirmwareVersion(coordinator)])
     added: set[tuple[int, str]] = set()
 
     @callback
@@ -91,14 +92,14 @@ async def async_setup_entry(
         new: list[SensorEntity] = []
         data = coordinator.data
         for addr, unit in data.common.units.items():
-            if addr not in data.topology.units:
+            if addr not in data.topology.units or not data.state.same_equipment(data.common, addr):
                 continue
             readings = data.state.readings.get(addr, {})
             for description in SENSORS:
                 if description.key in readings and (addr, description.key) not in added:
                     added.add((addr, description.key))
                     new.append(SerinSensor(coordinator, unit, description))
-        for wanted in described_entities(data).values():
+        for wanted in coordinator.described.values():
             if wanted.platform is Platform.SENSOR and coordinator.claim_described(wanted):
                 unit = data.common.units[wanted.addr]
                 new.append(SerinDescribedSensor(coordinator, unit, wanted.reading))
@@ -107,6 +108,21 @@ async def async_setup_entry(
 
     add_new()
     entry.async_on_unload(coordinator.async_add_entity_adder(add_new))
+
+
+class SerinFirmwareVersion(SerinControllerEntity, SensorEntity):
+    """Installed firmware, independent of the last verified update check."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "firmware_version"
+
+    def __init__(self, coordinator: SerinCoordinator) -> None:
+        super().__init__(coordinator, "firmware_version")
+
+    @property
+    @override
+    def native_value(self) -> str | None:
+        return self.coordinator.data.firmware.fw_version
 
 
 class SerinSensor(SerinUnitEntity, SensorEntity):
@@ -125,7 +141,9 @@ class SerinSensor(SerinUnitEntity, SensorEntity):
 
     @property
     def _reading(self) -> ObsMessage | None:
-        return self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        return current_reading(
+            self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        )
 
     @property
     def native_value(self) -> float | None:
@@ -144,8 +162,8 @@ class SerinDescribedSensor(SerinReadingEntity, SensorEntity):
         self, coordinator: SerinCoordinator, unit: Unit, reading: DescribedReading
     ) -> None:
         super().__init__(coordinator, unit, reading)
-        self._numeric = reading.description.kind is ReadingKind.NUMBER
-        if self._numeric:
+        self._kind = reading.description.kind
+        if self._kind is ReadingKind.NUMBER:
             meta = sensor_meta(reading)
             self._scale = meta.scale
             self._attr_device_class = meta.device_class
@@ -158,9 +176,9 @@ class SerinDescribedSensor(SerinReadingEntity, SensorEntity):
     def native_value(self) -> float | str | None:
         """The reading; unknown with no value yet or when invalid (7.7, 8.2)."""
         reading = self._reading
-        if reading is None or reading.validity is Validity.INVALID:
+        if reading is None or (self._kind is ReadingKind.ENUM and not reading.value.strip()):
             return None
-        if not self._numeric:
+        if self._kind is not ReadingKind.NUMBER:
             return reading.value
         number = reading.number
         return float(number * self._scale) if number is not None else None

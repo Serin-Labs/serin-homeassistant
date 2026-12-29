@@ -38,7 +38,9 @@ def test_every_key_has_a_text() -> None:
     known = set(TEXTS["exceptions"]) | set(TEXTS["issues"]) | entity_and_device_keys()
     missing = literal_keys("translation_key") - known
     assert not missing
-    reasons = literal_keys("reason") - set(TEXTS["config"]["abort"])
+    reasons = (
+        literal_keys("reason") - set(TEXTS["config"]["abort"]) - set(TEXTS["options"]["abort"])
+    )
     assert not reasons
 
 
@@ -53,3 +55,25 @@ def test_not_sent_reasons_have_texts(reason: str) -> None:
 async def test_home_assistant_loads_the_texts(hass: HomeAssistant) -> None:
     texts = await async_get_translations(hass, "en", "exceptions", ["serin"])
     assert texts["component.serin.exceptions.command_unconfirmed.message"]
+
+
+async def test_entity_labels(hass: HomeAssistant) -> None:
+    """The English equipment labels and control words served by HA."""
+    texts = await async_get_translations(hass, "en", "entity", ["serin"])
+    labels = {
+        "binary_sensor.bus_down.name": "Bus down",
+        "binary_sensor.unit_unreachable.name": "Unit unreachable",
+        "binary_sensor.unit_fault_recorded.name": "Recorded fault",
+        "binary_sensor.filter.name": "Filter",
+        "binary_sensor.power_report.name": "Power (status report)",
+        "binary_sensor.running.name": "Running",
+        "button.filter_reset.name": "Reset filter sign",
+        "sensor.room_temperature.name": "Room temperature",
+        "sensor.outdoor_temperature.name": "Outdoor air temperature",
+        "sensor.compressor_frequency.name": "Compressor frequency",
+        "climate.zone.state_attributes.fan_mode.state.mid_high": "Medium high",
+        "climate.zone.state_attributes.swing_mode.state.pos1": "Position 1 (highest)",
+        "climate.zone.state_attributes.swing_horizontal_mode.state.stopped": "Stopped",
+    }
+    for key, label in labels.items():
+        assert texts[f"component.serin.entity.{key}"] == label

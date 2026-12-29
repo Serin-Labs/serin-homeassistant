@@ -1,10 +1,10 @@
 """Binary sensors: a unit's on/off readings and the Common API's issues."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, override
 
-from aioserin import IssueDef, ObsMessage, ReadingKey, Unit
+from aioserin import CondMessage, IssueDef, ObsMessage, ReadingKey, Unit
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import CONTROLLER, SerinConfigEntry, SerinCoordinator, unit_subject
 from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity
-from .readings import described_entities
+from .readings import current_reading
 
 PARALLEL_UPDATES = 0
 
@@ -99,6 +99,8 @@ async def async_setup_entry(
         new: list[BinarySensorEntity] = []
         data = coordinator.data
         for addr in data.topology.units:
+            if not data.state.same_equipment(data.common, addr):
+                continue
             readings = data.state.readings.get(addr, {})
             for description in READINGS:
                 if description.key in readings and (addr, description.key) not in added:
@@ -106,7 +108,7 @@ async def async_setup_entry(
                     new.append(
                         SerinReadingBinary(coordinator, data.common.units[addr], description)
                     )
-        for wanted in described_entities(data).values():
+        for wanted in coordinator.described.values():
             if wanted.platform is Platform.BINARY_SENSOR and coordinator.claim_described(wanted):
                 unit = data.common.units[wanted.addr]
                 new.append(SerinDescribedBinary(coordinator, unit, wanted.reading))
@@ -129,12 +131,24 @@ class SerinReadingBinary(SerinUnitEntity, BinarySensorEntity):
         description: SerinReadingBinaryDescription,
     ) -> None:
         super().__init__(coordinator, unit, description.key)
+        if (
+            description.key == ReadingKey.OPERATION_ON
+            and unit.addr in coordinator.data.power_reports
+        ):
+            description = replace(
+                description,
+                translation_key="power_report",
+                device_class=BinarySensorDeviceClass.POWER,
+                entity_category=EntityCategory.DIAGNOSTIC,
+            )
         self.entity_description = description
 
     @property
     @override
     def is_on(self) -> bool | None:
-        reading = self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        reading = current_reading(
+            self.coordinator.data.state.reading(self.addr, self.entity_description.key)
+        )
         return self.entity_description.is_on_fn(reading) if reading is not None else None
 
     @property
@@ -142,13 +156,22 @@ class SerinReadingBinary(SerinUnitEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         if self.entity_description.key != ReadingKey.FAULT:
             return None
-        reading = self.coordinator.data.state.reading(self.addr, ReadingKey.FAULT)
+        reading = current_reading(self.coordinator.data.state.reading(self.addr, ReadingKey.FAULT))
         return {"fault_code": reading.value if reading is not None and reading.value else None}
 
 
 class SerinDescribedBinary(SerinReadingEntity, BinarySensorEntity):
     """One described ``onoff`` reading of one unit (7.7), compared without
     case (S13); unknown with no value yet."""
+
+    @property
+    @override
+    def device_class(self) -> BinarySensorDeviceClass | None:
+        """The unit can declare activity independently of its English label (7.7)."""
+        item = self.coordinator.described.get((self.addr, self.key))
+        if item is not None and item.reading.role == "running":
+            return BinarySensorDeviceClass.RUNNING
+        return None
 
     @property
     @override
@@ -181,19 +204,25 @@ class SerinIssue(SerinEntity, BinarySensorEntity):
         self._attr_device_info = self._device_info(identifier)
         self.entity_description = description
 
+    def _issue(self) -> CondMessage | None:
+        data = self.coordinator.data
+        definition = self.entity_description.key
+        if self.subject_addr == 0:
+            return data.state.issue(definition, 0)
+        return data.state.unit_issue(data.common, definition, self.subject_addr)
+
     @property
     @override
     def is_on(self) -> bool:
-        return self.coordinator.data.state.issue_present(
-            self.entity_description.key, self.subject_addr
-        )
+        issue = self._issue()
+        return issue is not None and issue.present
 
     @property
     @override
     def extra_state_attributes(self) -> dict[str, Any] | None:
         if self.entity_description.key != IssueDef.UNIT_FAULT_RECORDED:
             return None
-        issue = self.coordinator.data.state.issue(self.entity_description.key, self.subject_addr)
+        issue = self._issue()
         # The code is absent once the controller no longer holds the evidence (S22).
         code = issue.fault_code if issue is not None and issue.present else None
         return {"fault_code": code}

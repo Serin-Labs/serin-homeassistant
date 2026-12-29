@@ -208,6 +208,24 @@ def test_checks_find_order_gap_and_subject_errors() -> None:
     assert any("subject 107 is no unit's addr (it is an equipment_id)" in f for f in findings)
 
 
+def test_typed_issue_subjects() -> None:
+    common, replay, _ = wire("hub")
+    end = len(replay) - 1
+    replay.append({**replay[end], "n": len(replay) + 1, "phase": "heartbeat"})
+    fault = next(m for m in replay if m.get("def") == "unit_fault_recorded")
+    fault["subject_kind"] = "addr"
+    assert check_capture(replay, end, common) == []
+    fault["subject"] = 256
+    assert check_capture(replay, end, common)
+    fault["subject_kind"] = "equipment_id"
+    assert check_capture(replay, end, common) == []  # even if departed
+    fault["subject"] = 0
+    assert check_capture(replay, end, common)
+    fault["subject"] = 7
+    fault["subject_kind"] = "other"
+    assert check_capture(replay, end, common)
+
+
 def test_fw_version_may_be_null_but_identity_may_not() -> None:
     """7.2: fw_version is null when the firmware cannot name it; device_id and
     name are never null."""

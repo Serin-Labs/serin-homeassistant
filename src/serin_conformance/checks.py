@@ -430,11 +430,11 @@ def check_capture(messages: list[JSON], replay_end: int | None, common: Any) -> 
         if t == "cond":
             subject = msg.get("subject")
             unit_def = msg.get("def") in ("unit_unreachable", "unit_fault_recorded")
-            if unit_def and subject not in units:
+            if unit_def and msg.get("subject_kind") != "equipment_id" and subject not in units:
                 hint = " (it is an equipment_id)" if subject in equipment else ""
                 out.append(
                     f"stream cond {msg.get('def')}: subject {subject} is no unit's addr{hint} "
-                    "(S28: a unit subject is the unit's addr)"
+                    "(S28: address subjects must name a unit)"
                 )
             if msg.get("def") == "bus_down" and subject != 0:
                 out.append(f"stream cond bus_down: subject {subject}, expected 0")

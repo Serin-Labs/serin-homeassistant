@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from .const import IssueDef, Reach
 from .models import (
+    CommonDocument,
     CondMessage,
     DeviceMessage,
     ObsMessage,
@@ -34,13 +35,34 @@ class LiveState:
     #: ``issues[(def, subject)]``, present and recently cleared.
     issues: dict[tuple[str, int], CondMessage] = field(default_factory=dict)
     seen_seq: int = 0
+    _epoch: int | None = field(default=None, init=False)
 
     def apply(self, message: StreamMessage) -> bool:
         """Apply one message; ``True`` when it is a kind the state holds."""
         match message:
             case ObsMessage():
+                unit = self.units.get(message.unit)
+                if unit is not None and message.equipment_id != unit.equipment_id:
+                    return False
+                if message.seq is not None:
+                    epoch = message.seq >> 32
+                    if self._epoch is not None and self._epoch != epoch:
+                        self.readings.clear()
+                    self._epoch = epoch
+                    prior = self.reading(message.unit, message.key)
+                    # An equal sequence can still change freshness or status (9.7).
+                    if prior is not None and prior.seq is not None and prior.seq > message.seq:
+                        return False
                 self.readings.setdefault(message.unit, {})[message.key] = message
             case UnitMessage():
+                previous = self.units.get(message.addr)
+                # After a reach loss the next unit report can precede its readings.
+                # No observation made before the loss can establish power on recovery.
+                if previous is not None and (
+                    previous.equipment_id != message.equipment_id
+                    or (previous.reachable and not message.reachable)
+                ):
+                    self.readings.pop(message.addr, None)
                 self.units[message.addr] = message
             case ZoneMessage():
                 self.zones[message.id] = message
@@ -68,6 +90,12 @@ class LiveState:
         except its issue entities (8.2)."""
         return self.unit_reach(addr) is Reach.REACHABLE
 
+    def same_equipment(self, common: CommonDocument, addr: int) -> bool:
+        """A replay or a live unit change can precede the static read (7.6)."""
+        report = self.units.get(addr)
+        unit = common.unit(addr)
+        return report is not None and unit is not None and report.equipment_id == unit.equipment_id
+
     def zone_shown(self, zone_id: str) -> int:
         """The unit whose state the zone shows; ``0`` when none is reachable."""
         zone = self.zones.get(zone_id)
@@ -85,12 +113,25 @@ class LiveState:
         reading = self.zone_reading(zone_id, "mode")
         if reading is None:
             zone = self.zones.get(zone_id)
-            if zone is not None:
+            if zone is not None and not zone.shown:
                 reading = self.reading(zone.lead, "mode")
         return reading.word if reading is not None else None
 
     def issue(self, definition: str, subject: int) -> CondMessage | None:
         return self.issues.get((definition, subject))
+
+    def unit_issue(self, common: CommonDocument, definition: str, addr: int) -> CondMessage | None:
+        """Look up an issue against the current census, keeping the wire subject intact."""
+        unit = common.unit(addr)
+        if unit is None:
+            return None
+        for issue in self.issues.values():
+            if (
+                issue.def_ == definition
+                and common.unit_for_subject(issue.subject, issue.subject_kind) is unit
+            ):
+                return issue
+        return None
 
     def issue_present(self, definition: str, subject: int) -> bool:
         issue = self.issues.get((definition, subject))

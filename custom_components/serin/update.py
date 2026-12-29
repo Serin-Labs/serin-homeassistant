@@ -2,7 +2,7 @@
 
 from typing import override
 
-from aioserin import UpdateInfo, UpdateState
+from aioserin import UpdateState
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -32,27 +32,22 @@ class SerinFirmware(SerinControllerEntity, UpdateEntity):
     def __init__(self, coordinator: SerinCoordinator) -> None:
         super().__init__(coordinator, "firmware")
 
-    def _versions(self) -> tuple[str | None, UpdateInfo]:
-        data = self.coordinator.data
-        if (message := data.state.device) is not None:
-            return message.fw_version, message.update
-        return data.common.device.fw_version, data.common.device.update
-
     @property
     @override
     def installed_version(self) -> str | None:
-        return self._versions()[0]
+        return self.coordinator.data.firmware.fw_version
 
     @property
     @override
     def latest_version(self) -> str | None:
         """The offered version; the running one when the controller says it is
         current; unknown when the controller cannot tell (contract 7.2)."""
-        installed, update = self._versions()
+        firmware = self.coordinator.data.firmware
+        update = firmware.update
         if update.state is UpdateState.AVAILABLE:
             return update.available_version
         if update.state is UpdateState.CURRENT:
-            return installed
+            return firmware.fw_version
         return None
 
     @property
@@ -60,4 +55,4 @@ class SerinFirmware(SerinControllerEntity, UpdateEntity):
     def has_update(self) -> bool:
         """The controller says whether an update is offered; its version words
         need not compare as Home Assistant's do."""
-        return self._versions()[1].state is UpdateState.AVAILABLE
+        return self.coordinator.data.firmware.update.state is UpdateState.AVAILABLE

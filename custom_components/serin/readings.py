@@ -10,7 +10,15 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Final
 
-from aioserin import READING_KEYS, DescribedReading, IssueDef, Quantity, ReadingKind
+from aioserin import (
+    READING_KEYS,
+    DescribedReading,
+    IssueDef,
+    ObsMessage,
+    ObsStatus,
+    Quantity,
+    ReadingKind,
+)
 from homeassistant.components.sensor import (
     DEVICE_CLASS_UNITS,
     SensorDeviceClass,
@@ -43,6 +51,11 @@ PRESSURE_SCALE: Final[dict[str, tuple[str, Decimal]]] = {
 }
 
 
+def current_reading(obs: ObsMessage | None) -> ObsMessage | None:
+    """Use only valid, current observations. Restored values never enter the stream (9.7)."""
+    return obs if obs is not None and obs.is_current and obs.status is ObsStatus.OK else None
+
+
 @dataclass(frozen=True, slots=True)
 class Described:
     """One entity a static read asks for: a described key of one unit."""
@@ -53,6 +66,19 @@ class Described:
     @property
     def key(self) -> str:
         return self.reading.key
+
+    def supported(self, data: SerinData) -> bool:
+        """Whether this unit has supplied usable evidence for a conditional field."""
+        obs = current_reading(data.state.reading(self.addr, self.key))
+        if obs is None or not data.unit_available(self.addr):
+            return False
+        match self.reading.description.kind:
+            case ReadingKind.NUMBER:
+                return obs.number is not None
+            case ReadingKind.ONOFF:
+                return obs.is_on is not None
+            case _:
+                return bool(obs.value.strip())
 
     @property
     def platform(self) -> Platform:

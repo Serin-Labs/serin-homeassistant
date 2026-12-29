@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SerinConfigEntry, SerinCoordinator
 from .entity import SerinUnitEntity, serin_command
+from .readings import current_reading
 
 PARALLEL_UPDATES = 1
 
@@ -19,8 +20,7 @@ async def async_setup_entry(
     entry: SerinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """A reset button for each unit whose constraints list the filter reset;
-    a unit that lists it later gets its button then."""
+    """Add each unit's reset button the first time the unit offers it."""
     coordinator = entry.runtime_data
     added: set[int] = set()
 
@@ -30,7 +30,8 @@ async def async_setup_entry(
         new = [
             SerinFilterReset(coordinator, data.common.units[addr])
             for addr in data.topology.units
-            if addr not in added and Kind.FILTER_RESET in data.common.units[addr].constraints
+            if addr not in added
+            and data.common.units[addr].constraints.offered(Kind.FILTER_RESET) is not None
         ]
         added.update(button.addr for button in new)
         if new:
@@ -41,7 +42,7 @@ async def async_setup_entry(
 
 
 class SerinFilterReset(SerinUnitEntity, ButtonEntity):
-    """Says that the unit's filter was cleaned."""
+    """Request a reset of the unit's filter sign."""
 
     _attr_translation_key = "filter_reset"
     _attr_entity_category = EntityCategory.CONFIG
@@ -60,8 +61,8 @@ class SerinFilterReset(SerinUnitEntity, ButtonEntity):
         if data.common.units[self.addr].constraints.offered(Kind.FILTER_RESET) is None:
             return False
         reading = data.state.reading(self.addr, ReadingKey.FILTER_SIGN)
-        return reading is not None and reading.is_current
+        return current_reading(reading) is not None
 
     @serin_command
     async def async_press(self) -> None:
-        await self.coordinator.controller.filter_reset(self.addr)
+        await self.coordinator.async_filter_reset(self.addr)
