@@ -61,7 +61,7 @@ Home Assistant.
 
 | Device | Entities |
 |---|---|
-| The controller | **Firmware version**, **Firmware update**, **Bus down** and any additional controller diagnostics listed below |
+| The controller | **Firmware version**, **Firmware update**, **Bus down** and any additional controller diagnostics listed below; **Wi-Fi signal**, **Last restart** and **Restart reason** when the controller reports them (disabled by default) |
 | Each zone | Climate entity |
 | Each indoor unit | Room temperature, **Filter**, **Fault**, **Power (status report)** or **Running** (disabled by default), **Reset filter sign** button when supported, **Unit unreachable** and **Recorded fault** problems |
 | Each outdoor unit | Outdoor air temperature, compressor frequency, **Compressor running**, **Compressor operating hours** when supported, **Fault**, **Unit unreachable** and **Recorded fault** problems |
@@ -118,6 +118,44 @@ subject of each issue. Older firmware can send an address or an equipment
 number without saying which. If those numbers identify different units,
 the integration leaves the issue unassigned. An old equipment number
 that now names only a reused address can still be mistaken for that address.
+
+### The controller's health
+
+A controller that reports its own health has three more diagnostic
+sensors on its device. They are disabled by default. To use one, open the
+controller's device page, select the entity, and enable it.
+
+| Sensor | What it shows |
+|---|---|
+| **Wi-Fi signal** | The strength of the controller's Wi-Fi connection in dBm. A value nearer to zero is stronger. As a guide, a value below −75 dBm is weak. |
+| **Last restart** | The time the controller last started. The value changes only when the controller starts again. |
+| **Restart reason** | Why the controller last started. |
+
+**Restart reason** has these states. An automation uses the word in the
+first column.
+
+| State | Shown as | Meaning |
+|---|---|---|
+| `poweron` | Power on | Power was applied. |
+| `sw` | Software restart | The firmware restarted the controller: an update, a setting that needs a restart, or a restart that you asked for. |
+| `ext` | Reset button | The reset pin or button. |
+| `brownout` | Low supply voltage | The supply voltage fell too low. |
+| `pwr_glitch` | Power supply fault | A fault of the supply was detected. |
+| `panic` | Software fault | A fault in the firmware. |
+| `task_wdt`, `int_wdt`, `wdt` | Task watchdog, Interrupt watchdog, Watchdog | The firmware stopped responding, and the controller restarted itself. |
+| `cpu_lockup` | Processor stopped responding | The processor stopped. |
+| `deepsleep`, `sdio`, `usb`, `jtag`, `efuse` | Wake from sleep, SDIO reset, USB reset, JTAG reset, Chip configuration fault | Causes that do not occur in normal use. |
+
+The state is unknown when the controller cannot tell the reason.
+
+The integration makes a sensor only for a value that the controller
+reports. A controller with older firmware, or a controller that does not
+report its health, has none of these sensors. After a firmware update that
+adds them, reload the integration.
+
+If **Last restart** changes when you did not restart the controller, look
+at **Restart reason**. A watchdog, a software fault or a low supply voltage
+is a reason to report the problem.
 
 ### Service readings
 
@@ -261,6 +299,11 @@ A unit that the controller cannot reach makes its entities unavailable.
 Its **Unit unreachable** problem entity stays available and shows the
 problem.
 
+The controller does not send its own health through that connection. Home
+Assistant reads **Wi-Fi signal**, **Last restart** and **Restart reason**
+once a minute, and when the connection comes back after it stopped. It
+reads them only while at least one of the three sensors is enabled.
+
 ## Examples and use cases
 
 - Show all zones on a dashboard with the thermostat card.
@@ -269,6 +312,11 @@ problem.
 - Send a notification when a **Recorded fault** or **Filter** entity turns
   on. The **Recorded fault** entity has the fault code as the attribute
   `fault_code`.
+- Send a notification when the controller restarts: enable **Last
+  restart** and use a state trigger on it. **Restart reason** tells you
+  why.
+- Record **Wi-Fi signal** to find a controller that is too far from the
+  access point.
 
 ```yaml
 automation:
