@@ -23,6 +23,7 @@ from aioserin import (
     Zone,
 )
 from homeassistant.const import EntityCategory
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -36,6 +37,7 @@ from .coordinator import (
     unit_subject,
     zone_subject,
 )
+from .readings import current_reading
 
 
 class SerinEntity(CoordinatorEntity[SerinCoordinator]):
@@ -86,13 +88,12 @@ class SerinUnitEntity(SerinEntity):
     @property
     @override
     def available(self) -> bool:
-        return super().available and self.coordinator.data.state.unit_available(self.addr)
+        return super().available and self.coordinator.data.unit_available(self.addr)
 
 
 class SerinReadingEntity(SerinUnitEntity):
     """An entity of one described reading of one unit (contract 7.7): a
-    diagnostic entity named by the controller, enabled when first seen with
-    ``polled`` true. Its messages are its own reading's and the unit's
+    diagnostic entity named by the controller. Its messages are its own reading's and the unit's
     ``unit`` messages, so a unit's many readings do not wake each other."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -105,7 +106,9 @@ class SerinReadingEntity(SerinUnitEntity):
         self.key = reading.key
         # The controller's English name; the integration cannot know it (7.7).
         self._attr_name = reading.description.name
-        self._attr_entity_registry_enabled_default = reading.polled
+        self._attr_entity_registry_enabled_default = (
+            reading.polled and reading.presentation != "service_only"
+        )
 
     @override
     async def async_added_to_hass(self) -> None:
@@ -116,9 +119,17 @@ class SerinReadingEntity(SerinUnitEntity):
             )
         )
 
+    @callback
+    @override
+    def _handle_coordinator_update(self) -> None:
+        # HA updates original_name on the state write while preserving any user alias.
+        if item := self.coordinator.described.get((self.addr, self.key)):
+            self._attr_name = item.reading.description.name
+        super()._handle_coordinator_update()
+
     @property
     def _reading(self) -> ObsMessage | None:
-        return self.coordinator.data.state.reading(self.addr, self.key)
+        return current_reading(self.coordinator.data.state.reading(self.addr, self.key))
 
 
 class SerinZoneEntity(SerinEntity):
@@ -132,7 +143,8 @@ class SerinZoneEntity(SerinEntity):
     @property
     @override
     def available(self) -> bool:
-        return super().available and self.coordinator.data.state.zone_shown(self.zone_id) != 0
+        data = self.coordinator.data
+        return super().available and data.unit_available(data.state.zone_shown(self.zone_id))
 
 
 def serin_command[EntityT: SerinEntity, **P](

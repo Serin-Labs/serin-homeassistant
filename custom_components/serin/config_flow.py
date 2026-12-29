@@ -39,8 +39,10 @@ from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
+    OptionsFlow,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_TOKEN
+from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import instance_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -56,7 +58,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .const import DEFAULT_PORT, DOMAIN, LOGGER
+from .const import CONF_FOLLOW_POLLING, CONF_MANAGED_READINGS, DEFAULT_PORT, DOMAIN, LOGGER
 from .coordinator import SerinCoordinator
 from .search import FoundController, async_find_controllers
 
@@ -87,6 +89,12 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
     MINOR_VERSION = 1
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return SerinOptionsFlow()
 
     def __init__(self) -> None:
         self._host = ""
@@ -348,7 +356,7 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
             (DOMAIN, coordinator.device_id), entry.entry_id
         )
         if device is not None and mac not in device.connections:
-            registry.async_update_device(device.id, merge_connections={mac})
+            registry.async_update_device(device.id, new_connections={*device.connections, mac})
 
     async def async_step_discovery_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -557,3 +565,46 @@ class SerinConfigFlow(ConfigFlow, domain=DOMAIN):
 def _entry_mode(entry: ConfigEntry) -> AuthMode:
     """The authentication mode an entry was set up in: with a token or not."""
     return AuthMode.TOKEN if entry.data.get(CONF_TOKEN) else AuthMode.NONE
+
+
+class SerinOptionsFlow(OptionsFlow):
+    """Let the user enroll existing diagnostics separately from the default for new ones."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        coordinator: SerinCoordinator = entry.runtime_data
+        choices = coordinator.polling.choices()
+        if user_input is not None:
+            follow = user_input[CONF_FOLLOW_POLLING]
+            selected = user_input.get(CONF_MANAGED_READINGS, [])
+            return self.async_create_entry(
+                title="",
+                data={
+                    **entry.options,
+                    CONF_FOLLOW_POLLING: follow,
+                    CONF_MANAGED_READINGS: {
+                        uid: reg.disabled_by is None
+                        for uid, reg in choices.items()
+                        if follow and uid in selected
+                    },
+                },
+            )
+
+        fields: dict[Any, Any] = {
+            probatio.Required(
+                CONF_FOLLOW_POLLING, default=entry.options.get(CONF_FOLLOW_POLLING, False)
+            ): bool
+        }
+        if choices:
+            options = []
+            for uid, reg in choices.items():
+                state = self.hass.states.get(reg.entity_id)
+                name = state.name if state is not None else reg.name or reg.original_name
+                options.append(SelectOptionDict(value=uid, label=f"{name} ({reg.entity_id})"))
+            selected = [uid for uid in coordinator.polling.managed if uid in choices]
+            fields[probatio.Optional(CONF_MANAGED_READINGS, default=selected)] = SelectSelector(
+                SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+            )
+        return self.async_show_form(step_id="init", data_schema=probatio.Schema(fields))

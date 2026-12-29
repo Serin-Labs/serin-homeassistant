@@ -71,6 +71,25 @@
       }
     }
   },
+  "options": {
+    "abort": {
+      "not_loaded": "Connect to the controller before changing its options."
+    },
+    "step": {
+      "init": {
+        "title": "Follow detailed polling",
+        "description": "When a group stops, Home Assistant disables the readings you select and new readings supplied only by detailed polling. Disabled entities stop recording history and cannot be used in automations. When polling resumes, supported readings are enabled again.",
+        "data": {
+          "follow_detailed_polling": "Follow detailed polling",
+          "managed_readings": "Existing readings to include"
+        },
+        "data_description": {
+          "follow_detailed_polling": "Leave this off to keep entities enabled when polling stops.",
+          "managed_readings": "Changing an entity’s enabled status yourself removes it from this selection."
+        }
+      }
+    }
+  },
   "device": {
     "indoor_unit": {
       "name": "Indoor unit {addr}"
@@ -91,7 +110,7 @@
   "entity": {
     "binary_sensor": {
       "bus_down": {
-        "name": "Unit bus"
+        "name": "Bus down"
       },
       "fault": {
         "name": "Fault",
@@ -103,6 +122,9 @@
       },
       "filter": {
         "name": "Filter"
+      },
+      "power_report": {
+        "name": "Power (status report)"
       },
       "running": {
         "name": "Running"
@@ -116,12 +138,32 @@
         }
       },
       "unit_unreachable": {
-        "name": "Communication"
+        "name": "Unit unreachable"
       }
     },
     "button": {
       "filter_reset": {
         "name": "Reset filter sign"
+      }
+    },
+    "event": {
+      "filter_sign_reset": {
+        "name": "Filter sign reset",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "confirmed": "Confirmed",
+              "not_sent": "Not sent",
+              "unconfirmed": "Unconfirmed"
+            }
+          },
+          "unit_key": {
+            "name": "Unit key"
+          },
+          "unit_name": {
+            "name": "Unit"
+          }
+        }
       }
     },
     "climate": {
@@ -164,11 +206,14 @@
       }
     },
     "sensor": {
+      "firmware_version": {
+        "name": "Firmware version"
+      },
       "compressor_frequency": {
         "name": "Compressor frequency"
       },
       "outdoor_temperature": {
-        "name": "Outdoor temperature"
+        "name": "Outdoor air temperature"
       },
       "room_temperature": {
         "name": "Room temperature"
@@ -176,7 +221,7 @@
     },
     "update": {
       "firmware": {
-        "name": "Firmware"
+        "name": "Firmware update"
       }
     }
   },
@@ -204,6 +249,12 @@
     },
     "invalid_value": {
       "message": "The zone does not accept this value now."
+    },
+    "mode_changed_target_failed": {
+      "message": "The mode changed, but the target temperature could not be confirmed. {reason}"
+    },
+    "mode_not_observed": {
+      "message": "The controller confirmed the mode command, but the zone did not report the requested mode in time. No target temperature was sent."
     },
     "not_ready": {
       "message": "The controller is not ready for commands yet. Try again shortly."

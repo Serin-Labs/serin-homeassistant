@@ -6,18 +6,23 @@ only the entities of the unit, zone or controller it is about.
 """
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, override
 
 from aioserin import (
+    BoundaryMessage,
     CommonDocument,
     CondMessage,
+    Device,
     DeviceMessage,
     Event,
     EventType,
     IssueDef,
     LiveState,
     ObsMessage,
+    Outcome,
+    ReadingKey,
     SerinAuthError,
     SerinClient,
     SerinConnectionError,
@@ -27,6 +32,7 @@ from aioserin import (
     SerinVersionError,
     UnitMessage,
     ZoneMessage,
+    raise_for_outcome,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -43,10 +49,13 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
-from .readings import NAMED_KEYS, Described, described_entities
+from .polling import DetailedPolling
+from .readings import NAMED_KEYS, Described, current_reading, described_entities
 from .topology import Topology
 
 type SerinConfigEntry = ConfigEntry[SerinCoordinator]
+type ResetListener = Callable[[str, str, Outcome], None]
+RESET_OUTCOMES = (Outcome.CONFIRMED, Outcome.NOT_SENT, Outcome.UNCONFIRMED)
 
 #: A listener's subject: the controller, one unit or one zone.
 CONTROLLER = "controller"
@@ -83,6 +92,16 @@ class SerinData:
     common: CommonDocument
     state: LiveState
     topology: Topology
+    power_reports: frozenset[int]
+
+    @property
+    def firmware(self) -> Device | DeviceMessage:
+        """Common 7.2 supplies both versions until the stream reports them."""
+        return self.state.device or self.common.device
+
+    def unit_available(self, addr: int) -> bool:
+        """Only present a replacement's observations under its own identity."""
+        return self.state.unit_available(addr) and self.state.same_equipment(self.common, addr)
 
 
 class SerinCoordinator(DataUpdateCoordinator[SerinData]):
@@ -95,13 +114,17 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         if TYPE_CHECKING:
             assert entry.unique_id is not None
         self.device_id: str = entry.unique_id
+        self.polling = DetailedPolling(hass, entry)
         self.client = client
         self.controller = SerinController(client, expected_id=self.device_id)
         #: The device registry id of the controller device; units link to it.
         self.controller_device: str | None = None
         self._subject_listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._entity_adders: list[CALLBACK_TYPE] = []
+        self._reset_listener: ResetListener | None = None
         self._seen_readings: set[tuple[int, str]] = set()
+        self.described: dict[tuple[int, str], Described] = {}
+        self._awaiting_support: dict[tuple[int, str], Described] = {}
         #: Described readings (7.7) whose entity the platforms have made:
         #: ``(platform, addr, key)``.
         self._described_made: set[tuple[Platform, int, str]] = set()
@@ -179,7 +202,16 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         common = self.controller.common
         if TYPE_CHECKING:
             assert common is not None
-        return SerinData(common, self.controller.state, Topology.build(self.device_id, common))
+        power_reports = frozenset(
+            addr
+            for addr, unit in common.units.items()
+            if any(
+                r.key == ReadingKey.OPERATION_ON and r.role == "power_report" for r in unit.readings
+            )
+        )
+        return SerinData(
+            common, self.controller.state, Topology.build(self.device_id, common), power_reports
+        )
 
     async def async_stop(self) -> None:
         """Close the stream and stop attaching again."""
@@ -195,6 +227,37 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         await self.async_stop()
 
     # ----- listeners -----------------------------------------------------------
+
+    @callback
+    def async_add_reset_listener(self, listener: ResetListener) -> CALLBACK_TYPE:
+        """Connect the controller's single opt-in reset event while enabled."""
+        self._reset_listener = listener
+
+        @callback
+        def remove() -> None:
+            self._reset_listener = None
+
+        return remove
+
+    async def async_filter_reset(self, addr: int) -> None:
+        """Publish one result of this button press, then preserve its error (10.8)."""
+        listener = self._reset_listener
+        topology = self.data.topology
+        key = topology.unit_keys[addr]
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, topology.units[addr]), self.config_entry.entry_id
+        )
+        name = (device.name_by_user or device.name) if device else None
+        # The client resolves a single result across POST, stream and readback.
+        # A second stream delivery or another client's outcome cannot trigger it.
+        result = await self.controller.filter_reset(addr, check=False)
+        if (
+            listener is not None
+            and listener is self._reset_listener
+            and result.outcome in RESET_OUTCOMES
+        ):
+            listener(key, name or key, result.outcome)
+        raise_for_outcome(result)
 
     @callback
     def async_add_subject_listener(self, subject: str, update: CALLBACK_TYPE) -> CALLBACK_TYPE:
@@ -240,8 +303,10 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
           a unit whose readings the controller no longer describes;
         - enable an entity that this integration disabled (``disabled_by``
           integration, because the key was not polled when first seen) once
-          its key is polled. An entity the person enabled or disabled is not
-          changed, and none is disabled when ``polled`` becomes false. While
+          its key is polled and meets the controller's presentation policy.
+          An entity the person enabled or disabled is not
+          changed. Only the optional DetailedPolling policy can disable
+          selected readings when ``polled`` becomes false. While
           the entry's system option disables new entities, Home Assistant
           also marks them disabled by the integration; then none is enabled,
           as the two cannot be told apart.
@@ -252,6 +317,18 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         """
         registry = er.async_get(self.hass)
         wanted = described_entities(self.data)
+        # Defer a new conditional field until scheduled and proven. Existing
+        # entries must still load after polling stops or observations expire.
+        deferred = {
+            key
+            for key, item in wanted.items()
+            if item.reading.presentation == "conditional"
+            and not (item.reading.polled and item.supported(self.data))
+        }
+        self._awaiting_support = {
+            key: wanted[key] for key in deferred if wanted[key].reading.polled
+        }
+        promoted: set[str] = set()
         may_enable = not self.config_entry.pref_disable_new_entities
         prefixes = {
             f"{self.device_id}_{unit_key}_": addr
@@ -270,14 +347,30 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 LOGGER.debug("Removing %s: the controller no longer lists it", entry.entity_id)
                 registry.async_remove(entry.entity_id)
                 self._described_made.discard(tag)
-            elif (
+                continue
+            # Active entities refresh their original name on their next state write.
+            # Disabled entries have no entity to do that. Keep owner names untouched.
+            if entry.disabled_by and entry.original_name != item.reading.description.name:
+                registry.async_update_entity(
+                    entry.entity_id, original_name=item.reading.description.name
+                )
+            qualified = found not in deferred
+            deferred.discard(found)
+            if not may_enable or entry.disabled_by is not er.RegistryEntryDisabler.INTEGRATION:
+                self._awaiting_support.pop(found, None)
+            if (
                 may_enable
+                and qualified
                 and item.reading.polled
+                and item.reading.presentation != "service_only"
                 and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
             ):
                 LOGGER.debug("Enabling %s: the controller now reads it", entry.entity_id)
-                registry.async_update_entity(entry.entity_id, disabled_by=None)
+                self.polling.async_set_enabled(entry.entity_id, True)
+                promoted.add(entry.unique_id)
                 self._described_made.discard(tag)
+        self.described = {key: item for key, item in wanted.items() if key not in deferred}
+        self.polling.async_sync(self.data.topology, self.described, promoted)
         # Forget a key no longer listed, so it gets its entity again when it
         # comes back.
         self._described_made &= {(item.platform, addr, key) for (addr, key), item in wanted.items()}
@@ -304,6 +397,10 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 self._track_readings()
                 self.data = self._snapshot()
                 self._set_available(True, None)
+                # The client reads Common after every replay. A restart can
+                # reuse crev, so even an equal number cannot authorize new
+                # diagnostics until that read rebuilds the waiting list (7.6).
+                self._awaiting_support.clear()
                 self.async_update_listeners()
                 self._add_entities()
             case EventType.COMMON:
@@ -322,10 +419,9 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
     @callback
     def _on_common(self) -> None:
         new = self._snapshot()
-        if new.topology != self.data.topology:
-            # A unit or zone came, went or moved between devices: set up
-            # again, so every entity is on the right device (dynamic and
-            # stale devices).
+        if new.topology != self.data.topology or new.power_reports != self.data.power_reports:
+            # Entity setup binds each device and its translated descriptions.
+            # Changing the role also changes the binary sensor's device class.
             LOGGER.debug("Devices of %s changed; reloading", self.name)
             self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
             return
@@ -337,6 +433,13 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
 
     @callback
     def _on_message(self, message: object) -> None:
+        if (
+            isinstance(message, (BoundaryMessage, UnitMessage, ZoneMessage))
+            and message.crev != self.data.common.crev
+        ):
+            # A live observation can race the static read of a changed schedule.
+            # Keep updating existing entities while admission waits for Common.
+            self._awaiting_support.clear()
         match message:
             case ObsMessage(unit=addr, key=key) if message.known:
                 self._notify(unit_subject(addr))
@@ -346,9 +449,20 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                     self._seen_readings.add((addr, key))
                     self._add_entities()
             case ObsMessage(unit=addr, key=key) if key in self.data.common.readings:
+                waiting = self._awaiting_support.get((addr, key))
+                if waiting and waiting.supported(self.data):
+                    self.async_sync_described()
+                    self._add_entities()
                 # A described reading wakes only its own entity (7.7).
                 self._notify(reading_subject(addr, key))
             case UnitMessage(addr=addr):
+                # A good observation can reach the client just before the unit recovers.
+                if message.reachable and any(
+                    item.addr == addr and item.supported(self.data)
+                    for item in self._awaiting_support.values()
+                ):
+                    self.async_sync_described()
+                    self._add_entities()
                 self._notify(unit_subject(addr))
                 self._notify(reach_subject(addr))
                 for zone in self.data.common.zones.values():
@@ -357,7 +471,10 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             case ZoneMessage(id=zone_id):
                 self._notify(zone_subject(zone_id))
             case CondMessage(def_=definition, subject=subject) if definition in ISSUE_DEFS:
-                self._notify(CONTROLLER if subject == 0 else unit_subject(subject))
+                if subject == 0:
+                    self._notify(CONTROLLER)
+                elif unit := self.data.common.unit_for_subject(subject, message.subject_kind):
+                    self._notify(unit_subject(unit.addr))
             case DeviceMessage():
                 self._update_registry()
                 self._notify(CONTROLLER)
@@ -446,11 +563,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             assert self.controller_device is not None
         common = self.data.common
         registry = dr.async_get(self.hass)
-        fw_version = common.device.fw_version
-        if (device_message := self.data.state.device) is not None:
-            fw_version = device_message.fw_version
         registry.async_update_device(
-            self.controller_device, name=common.name, sw_version=fw_version
+            self.controller_device, name=common.name, sw_version=self.data.firmware.fw_version
         )
         for identifier in self.data.topology.identifiers:
             if identifier == self.data.topology.controller:
@@ -528,21 +642,25 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
 
     async def async_wait_zone_mode(self, zone_id: str, mode: str, timeout: float) -> None:
         """Wait until the zone's mode reading shows ``mode``, at most ``timeout``."""
-        follows = asyncio.Event()
-
-        @callback
-        def check() -> None:
-            word = self.controller.state.zone_mode(zone_id)
-            if word is not None and (word == mode or word.startswith(f"{mode}_")):
-                follows.set()
-
-        remove = self.async_add_subject_listener(zone_subject(zone_id), check)
-        check()
+        changed = asyncio.Event()
+        remove = self.async_add_subject_listener(zone_subject(zone_id), changed.set)
         try:
             async with asyncio.timeout(timeout):
-                await follows.wait()
-        except TimeoutError:
-            LOGGER.debug("Zone %s did not report mode %s in time", zone_id, mode)
+                while True:
+                    state = self.controller.state
+                    reading = current_reading(state.zone_reading(zone_id, "mode"))
+                    if (
+                        self.controller.available
+                        and reading is not None
+                        and self.data.unit_available(reading.unit)
+                        and (
+                            reading.word == mode
+                            or (mode == "auto" and reading.word in ("auto_heat", "auto_cool"))
+                        )
+                    ):
+                        return
+                    await changed.wait()
+                    changed.clear()
         finally:
             remove()
 

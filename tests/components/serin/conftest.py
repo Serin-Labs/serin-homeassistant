@@ -104,6 +104,17 @@ async def wait_for(condition: Callable[[], bool], timeout: float = 5.0) -> None:
             await asyncio.sleep(0.02)
 
 
+async def report(
+    mock: RunningMock, entry: MockConfigEntry, addr: int, key: str, **fields: Any
+) -> None:
+    """Send a reading with controlled evidence and wait until the client receives it."""
+    state = entry.runtime_data.controller.state
+    previous = state.reading(addr, key)
+    message = mock.controller.msg_obs(mock.controller.units[addr], key)
+    mock.controller.publish({**message, **fields})
+    await wait_for(lambda: state.reading(addr, key) is not previous)
+
+
 async def mock_hook(mock: RunningMock, name: str, body: dict[str, Any] | None = None) -> Any:
     """A mock test hook (``POST /_mock/<name>``)."""
     async with (

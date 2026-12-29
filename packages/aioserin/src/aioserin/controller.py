@@ -28,6 +28,7 @@ from .const import (
     HEARTBEAT_TIMEOUT_S,
     OUTCOME_TIMEOUT_S,
     Kind,
+    ObsStatus,
     Outcome,
 )
 from .exceptions import (
@@ -197,6 +198,8 @@ class SerinController:
         self._common_task: asyncio.Task[None] | None = None
         self._common_again = False
         self._requested_crev: int | None = None
+        self._stream_crev: int | None = None
+        self._retry_common = False
         self._stopping = False
         self._reattach = False
         self._boundary_event = asyncio.Event()
@@ -436,6 +439,7 @@ class SerinController:
             self._outcome(message)
         if isinstance(message, BoundaryMessage):
             self.boundary = message
+            self._stream_crev = message.crev
             self._boundary_event.set()
             self._boundary_event = asyncio.Event()
             if not self.synced and message.replay_end:
@@ -446,13 +450,14 @@ class SerinController:
                 self._emit(Event(EventType.SYNCED, message))
                 self._read_common()  # read after every attach (7)
                 return
-            if self.common is not None and message.crev != self.common.crev:
+            if self._retry_common or (self.common is not None and message.crev != self.common.crev):
                 self._read_common()
         if not self.synced:
             staging.apply(message)
             return
         self.state.apply(message)
         if isinstance(message, (ZoneMessage, UnitMessage)):
+            self._stream_crev = message.crev
             self._check_crev(message.crev)
         self._emit(Event(EventType.MESSAGE, message))
 
@@ -492,7 +497,8 @@ class SerinController:
                     await ws.close()
                 return
             except SerinError as err:
-                # Read again on the next boundary whose crev differs (7.6).
+                # Even an unchanged crev needs a successful post-replay read (7.6).
+                self._retry_common = True
                 _LOGGER.debug("static read failed: %s", err)
                 return
             if not self._common_again:
@@ -503,7 +509,16 @@ class SerinController:
         expected = self.expected_id
         if expected is None and self.common is not None:
             expected = self.common.device.device_id
+        state, revision = self.state, self._stream_crev
         document = await self.client.get_common(expected_id=expected)
+        if state is not self.state or (
+            revision != self._stream_crev and document.crev != self._stream_crev
+        ):
+            # Another replay or revision overtook this response (7.6). Never
+            # apply obsolete entity policy while waiting for the next read.
+            self._retry_common = True
+            return document
+        self._retry_common = False
         self.common = document
         self._common_event.set()
         self._emit(Event(EventType.COMMON))
@@ -713,26 +728,59 @@ class SerinController:
 
     # ----- validation --------------------------------------------------------
 
-    def validate_zone_command(self, zone_id: str, kind: str, value: CommandValue) -> None:
-        """Raise :class:`SerinValidationError` when a client of this API must
-        not send this command now (7.5, 10.3, R6)."""
+    def validate_zone_command(
+        self, zone_id: str, kind: str, value: CommandValue, *, mode: str | None = None
+    ) -> None:
+        """Raise :class:`SerinValidationError` if a command is invalid (7.5, 10.3, R6).
+
+        Supply a requested mode to check a target before changing modes. The
+        actual write always validates against the mode the zone reports.
+        """
         if self.common is None:
             raise SerinNotReadyError("the static read is not loaded")
         zone = self.common.zone(zone_id)
         if zone is None:
             raise SerinValidationError(f"no zone {zone_id}")
+        # Only a conflicting report proves replacement. Before the first
+        # unit report, admission still owns the wait for a command prefix.
+        if any(
+            addr in self.state.units and not self.state.same_equipment(self.common, addr)
+            for addr in zone.member_addrs
+        ):
+            raise SerinValidationError(f"zone {zone_id} equipment has changed")
         if kind == Kind.FILTER_RESET:
             raise SerinValidationError("filter_reset is a unit command (filter_reset())")
         element = zone.constraints.offered(kind)
         if element is None:
             raise SerinValidationError(f"zone {zone_id} does not offer {kind} now")
+        if kind in (Kind.SETPOINT, Kind.SETPOINT_BAND):
+            if mode is None:
+                # The unit can recover before the observation's down status
+                # changes. A retained mode alone cannot authorize a target.
+                reading = self.state.zone_reading(zone_id, "mode")
+                if (
+                    reading is None
+                    or not self.state.unit_available(reading.unit)
+                    or not reading.is_current
+                    or reading.status is not ObsStatus.OK
+                ):
+                    raise SerinValidationError(f"zone {zone_id} has no current mode")
+                mode = reading.word
+            else:
+                modes = zone.constraints.offered(Kind.MODE)
+                if modes is None or mode not in modes.options:
+                    raise SerinValidationError(f"mode {mode!r} is not offered by zone {zone_id}")
+            auto = mode in ("auto", "auto_heat", "auto_cool")
+            if kind == Kind.SETPOINT_BAND and not auto:
+                raise SerinValidationError("setpoint_band is sent in mode auto (7.5.2)")
+            if kind == Kind.SETPOINT and auto and zone.constraints.offered(Kind.SETPOINT_BAND):
+                raise SerinValidationError("zone takes a setpoint_band in mode auto (7.5.2)")
         if kind == Kind.SETPOINT:
             setpoint = zone.constraints.setpoint
             assert setpoint is not None
             number = parse_decimal(value) if isinstance(value, str) else None
             if number is None:
                 raise SerinValidationError(f"setpoint {value!r} is not decimal text")
-            mode = self.state.zone_mode(zone_id)
             rng = setpoint.range_for(mode)
             if rng is None:
                 raise SerinValidationError(f"zone {zone_id} takes no setpoint in mode {mode}")
@@ -755,8 +803,6 @@ class SerinController:
             for side, number, rng in (("heat", heat, band.heat), ("cool", cool, band.cool)):
                 if rng is None or number not in rng or not on_grid(number, band.step):
                     raise SerinValidationError(f"setpoint_band {side} {number} is not allowed")
-            if self.state.zone_mode(zone_id) not in ("auto", "auto_heat", "auto_cool"):
-                raise SerinValidationError("setpoint_band is sent in mode auto (7.5.2)")
             return
         if not isinstance(value, str) or value not in element.options:
             raise SerinValidationError(f"{kind} {value!r} is not offered by zone {zone_id}")
@@ -770,5 +816,11 @@ class SerinController:
         if unit is None or unit.constraints.offered(Kind.FILTER_RESET) is None:
             raise SerinValidationError(f"unit {addr} does not offer filter_reset")
         reading = self.state.reading(addr, "filter_sign")
-        if reading is None or not reading.is_current:
+        if (
+            reading is None
+            or not self.state.unit_available(addr)
+            or not self.state.same_equipment(self.common, addr)
+            or not reading.is_current
+            or reading.status is not ObsStatus.OK
+        ):
             raise SerinValidationError(f"unit {addr} has no current filter sign reading")

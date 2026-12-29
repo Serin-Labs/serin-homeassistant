@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -13,6 +14,7 @@ from aiohttp import web
 
 from aioserin import (
     BoundaryMessage,
+    CommonDocument,
     CondMessage,
     DeviceMessage,
     EventType,
@@ -20,6 +22,7 @@ from aioserin import (
     Reach,
     SerinAuthenticationError,
     SerinClient,
+    SerinConnectionError,
     SerinController,
     SerinHeartbeatTimeoutError,
     SerinIdentityMismatchError,
@@ -171,6 +174,69 @@ async def test_crev_change_reads_the_document_again(
     await hook(session, hub, "reach", {"unit": 1, "reach": "unreachable"})
     await events.wait_for(lambda e: e.type is EventType.COMMON, start=start)
     assert controller.state.zone_shown("z1") == 2
+
+
+async def test_replay_refresh_retries_after_failure(
+    session: aiohttp.ClientSession,
+    hub: RunningMock,
+    hub_client: SerinClient,
+    make_controller: ControllerFactory,
+) -> None:
+    """The mandatory replay refresh must succeed even if the revision number repeats."""
+    controller, events = await make_controller(hub_client)
+    assert controller.common is not None
+    failed = asyncio.Event()
+
+    async def fail(**_kwargs: Any) -> CommonDocument:
+        failed.set()
+        raise SerinConnectionError("test refresh failure")
+
+    with patch.object(hub_client, "get_common", fail):
+        await hook(session, hub, "stream/drop")
+        async with asyncio.timeout(5):
+            await failed.wait()
+    hub.controller.publish_boundary("heartbeat")
+    await events.wait_count(EventType.COMMON, 2, timeout=2)
+
+
+async def test_revision_refresh_skips_outdated_result(
+    hub: RunningMock,
+    hub_client: SerinClient,
+    make_controller: ControllerFactory,
+) -> None:
+    """A second revision arrives while the response for the first is in flight."""
+    controller, events = await make_controller(hub_client)
+    client_read = hub_client.get_common
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+    current = asyncio.Event()
+
+    async def delayed(**kwargs: Any) -> CommonDocument:
+        document = await client_read(**kwargs)
+        if not waiting.is_set():
+            waiting.set()
+            await release.wait()
+        else:
+            current.set()
+        return document
+
+    with patch.object(hub_client, "get_common", delayed):
+        hub.controller.readings_changed()
+        async with asyncio.timeout(5):
+            await waiting.wait()
+        hub.controller.readings_changed()
+        await events.wait_for(
+            lambda event: (
+                isinstance(event.message, BoundaryMessage)
+                and event.message.crev == hub.controller.crev
+            )
+        )
+        release.set()
+        async with asyncio.timeout(5):
+            await current.wait()
+    assert controller.common is not None
+    assert controller.common.crev == hub.controller.crev
+    assert events.count(EventType.COMMON) == 2  # setup, then the current revision only
 
 
 async def test_gap_closes_and_attaches_again(

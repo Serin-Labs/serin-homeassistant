@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
@@ -116,10 +116,7 @@ def decimal_text(number: Decimal | float | int | str) -> str:
 
 def on_grid(number: Decimal, step: float) -> bool:
     """Whether ``number`` is a multiple of ``step`` (contract 7.5.1)."""
-    grid = Decimal(str(step))
-    if grid <= 0:
-        return True
-    return number % grid == 0
+    return step in (0.5, 1.0) and number % Decimal(str(step)) == 0
 
 
 # ----- the static read ----------------------------------------------------------
@@ -350,6 +347,10 @@ class UnitReading:
     #: The controller reads this key from this unit as it is set up now;
     #: ``False`` while only a poll group that is off reads it.
     polled: bool
+    role: str | None = None
+    name: str | None = None
+    presentation: str | None = None
+    poll_controlled: bool = False
 
     @staticmethod
     def parse(value: Any) -> UnitReading | None:
@@ -360,7 +361,20 @@ class UnitReading:
         key, polled = value.get("key"), value.get("polled")
         if not isinstance(key, str) or not key:
             return None
-        return UnitReading(key, polled is True)
+        role = value.get("role")
+        name = value.get("name")
+        presentation = value.get("presentation")
+        return UnitReading(
+            key=key,
+            polled=polled is True,
+            # A missing or malformed schedule cannot authorize a reverse transition.
+            poll_controlled=value.get("poll_controlled") is True and isinstance(polled, bool),
+            role=role if role in ("power_report", "running") else None,
+            name=name.strip() if isinstance(name, str) and name.strip() else None,
+            presentation=presentation
+            if presentation in ("normal", "conditional", "service_only")
+            else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,6 +383,9 @@ class DescribedReading:
 
     description: ReadingDescription
     polled: bool
+    presentation: str | None = None
+    poll_controlled: bool = False
+    role: str | None = None
 
     @property
     def key(self) -> str:
@@ -558,18 +575,45 @@ class CommonDocument:
         unit = self.units.get(addr)
         if unit is None:
             return ()
-        return tuple(
-            DescribedReading(self.readings[r.key], r.polled)
-            for r in unit.readings
-            if r.key in self.readings
-        )
+        result: list[DescribedReading] = []
+        for reading in unit.readings:
+            description = self.readings.get(reading.key)
+            if description is None:
+                continue
+            if reading.name is not None:
+                description = replace(description, name=reading.name)
+            result.append(
+                DescribedReading(
+                    description,
+                    reading.polled,
+                    presentation=reading.presentation,
+                    poll_controlled=reading.poll_controlled,
+                    role=reading.role,
+                )
+            )
+        return tuple(result)
 
     def zone(self, zone_id: str) -> Zone | None:
         return self.zones.get(zone_id)
 
-    def unit_for_subject(self, subject: int) -> Unit | None:
-        """The unit an issue's ``subject`` names: its ``addr`` (S28)."""
-        return self.units.get(subject) if subject else None
+    def unit_for_subject(self, subject: int, subject_kind: str | None = None) -> Unit | None:
+        """Resolve a unit issue without guessing between conflicting v1 subjects (S28)."""
+        if not subject:
+            return None
+        address = self.units.get(subject)
+        if subject_kind == "addr":
+            return address
+        if subject_kind not in (None, "equipment_id"):
+            return None
+        matches = [unit for unit in self.units.values() if unit.equipment_id == subject]
+        if len(matches) > 1:
+            return None
+        equipment = matches[0] if matches else None
+        if subject_kind == "equipment_id" or address is None:
+            return equipment
+        # An unmarked v1 subject normally names an address. Older M-NET
+        # firmware sent the equipment identity in this same field.
+        return address if equipment is None or equipment is address else None
 
     @staticmethod
     def parse(value: Any) -> CommonDocument:
@@ -663,6 +707,8 @@ class ObsMessage(StreamMessage):
     freshness: Freshness
     validity: Validity
     status: ObsStatus
+    #: Observation sequence, with the controller epoch in its high 32 bits (9.7).
+    seq: int | None = None
     #: ``time.monotonic()`` when the client received the message.
     received: float = 0.0
 
@@ -714,12 +760,13 @@ class CondMessage(StreamMessage):
     """``cond``: one issue (contract 9.8, 11)."""
 
     def_: str
-    #: ``0`` for the controller, else the unit's ``addr`` (S28).
+    #: Original numeric subject to use when clearing this issue (S28).
     subject: int
     state: str
     occurrence_id: int
     #: On ``unit_fault_recorded`` while the controller holds the evidence (S22).
     fault_code: str | None = None
+    subject_kind: str | None = None
 
     @property
     def present(self) -> bool:
@@ -788,7 +835,9 @@ def parse_message(data: Any, *, received: float | None = None) -> StreamMessage:
             received=when,
         )
     if t == "obs":
+        seq = doc.get("seq")
         return ObsMessage(
+            seq=seq if type(seq) is int and 0 <= seq < 1 << 64 else None,
             **base,
             unit=_int(doc, "unit", what),
             equipment_id=_int(doc, "equipment_id", what),
@@ -844,6 +893,7 @@ def parse_message(data: Any, *, received: float | None = None) -> StreamMessage:
             state=_str(doc, "state", what),
             occurrence_id=_int(doc, "occurrence_id", what),
             fault_code=code if isinstance(code, str) else None,
+            subject_kind=_str(doc, "subject_kind", what) if "subject_kind" in doc else None,
         )
     if t == "seen":
         return SeenMessage(**base, seen_seq=_int(doc, "seen_seq", what))

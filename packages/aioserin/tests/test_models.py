@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,56 @@ def test_hub_document() -> None:
     assert doc.zone("z99") is None
     assert doc.unit_for_subject(7) is doc.units[7]  # S28
     assert doc.unit_for_subject(0) is None
+
+
+def test_issue_subjects_follow_equipment() -> None:
+    wire = wire_common("hub")
+    wire["units"][0]["equipment_id"] = 256
+    common = CommonDocument.parse(wire)
+    assert common.unit_for_subject(7) is common.units[7]  # v1 address-only producer
+    assert common.unit_for_subject(256) is common.units[1]  # older M-NET equipment subject
+    assert common.unit_for_subject(1, "equipment_id") is None  # departed
+    assert common.unit_for_subject(0, "equipment_id") is None
+    assert common.unit_for_subject(1, "unknown") is None
+    state = LiveState()
+    definition = "unit_fault_recorded"
+    row = {
+        "t": "cond",
+        "n": 1,
+        "def": definition,
+        "state": "present",
+        "subject": 1,
+        "subject_kind": "equipment_id",
+        "occurrence_id": 42,
+        "fault_code": "1102",
+    }
+    state.apply(parse_message(row))
+    assert state.unit_issue(common, definition, 1) is None
+    assert state.unit_issue(common, definition, 99) is None
+    state.apply(
+        parse_message({**row, "n": 2, "subject": 256, "occurrence_id": 43, "fault_code": "6607"})
+    )
+    issue = state.unit_issue(common, definition, 1)
+    assert issue is not None
+    assert issue.fault_code == "6607"
+    assert issue.subject == 256
+    assert issue.subject_kind == "equipment_id"
+    assert state.issue(definition, 1) is not issue
+
+    # Reassign both addresses without changing either original subject.
+    wire["units"][0]["equipment_id"] = 257
+    wire["units"][1]["equipment_id"] = 256
+    moved = CommonDocument.parse(wire)
+    assert state.unit_issue(moved, definition, 1) is None
+    assert state.unit_issue(moved, definition, 2) is issue
+    wire["units"][1]["equipment_id"] = 1
+    collision = CommonDocument.parse(wire)
+    assert collision.unit_for_subject(1) is None
+    assert collision.unit_for_subject(1, "addr") is collision.units[1]
+    assert collision.unit_for_subject(1, "equipment_id") is collision.units[2]
+    wire["units"][0]["equipment_id"] = 1
+    duplicate = CommonDocument.parse(wire)
+    assert duplicate.unit_for_subject(1, "equipment_id") is None
 
 
 def test_constraints_of_a_unit() -> None:
@@ -236,6 +287,9 @@ def test_hub_state_helpers() -> None:
     assert state.zone_mode("z99") is None
     assert state.zone_shown("z99") == 0
     assert state.zone_mode("z10") == "auto_heat"
+    state.apply(replace(state.zones["z1"], shown=2))
+    del state.readings[2]["mode"]
+    assert state.zone_mode("z1") is None  # a missing reading never borrows the lead's mode
     intake = state.zone_reading("z1", "intake_temp")
     assert intake is not None
     assert intake.number is not None
@@ -275,6 +329,33 @@ def obs(**kw: Any) -> ObsMessage:
     message = parse_message(doc)
     assert isinstance(message, ObsMessage)
     return message
+
+
+def test_optional_observation_sequence() -> None:
+    assert obs().seq is None
+    assert obs(seq=0).seq == 0
+    for value in (-1, 1 << 64, True, "23", None):
+        assert obs(seq=value).seq is None
+
+
+def test_observation_order_and_identity() -> None:
+    state = LiveState()
+    state.apply(obs(seq=5, value="off"))
+    state.apply(obs(seq=4, value="on"))
+    assert state.readings[1]["power"].is_on is False
+    state.apply(obs(seq=5, value="off", freshness="stale"))
+    assert not state.readings[1]["power"].is_current
+    # Stale raw values remain inspectable.
+    assert state.readings[1]["power"].is_on is False
+    state.apply(obs(seq=(1 << 32) | 1, key="mode", value="heat"))
+    assert state.reading(1, "power") is None
+    unit = parse_message(next(m for m in wire_replay("hub") if m.get("addr") == 1))
+    assert isinstance(unit, UnitMessage)
+    state.apply(unit)
+    state.apply(replace(unit, equipment_id=256))
+    assert state.reading(1, "mode") is None
+    state.apply(obs(seq=(1 << 32) | 2, key="mode", value="cool"))
+    assert state.reading(1, "mode") is None
 
 
 def test_reading_words_and_numbers() -> None:
@@ -396,7 +477,8 @@ def test_grid() -> None:
     assert not on_grid(Decimal("22.25"), 0.5)
     assert on_grid(Decimal("22"), 1.0)
     assert not on_grid(Decimal("22.5"), 1.0)
-    assert on_grid(Decimal("22.3"), 0)
+    assert not on_grid(Decimal("22.3"), 0)
+    assert not on_grid(Decimal("22.0"), 0.25)
 
 
 @pytest.mark.parametrize(

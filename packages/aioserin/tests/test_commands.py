@@ -5,6 +5,7 @@ clearing an issue (contract sections 10 and 11)."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 
 import aiohttp
@@ -16,6 +17,7 @@ from aioserin import (
     EventType,
     NotSentCategory,
     ObsMessage,
+    ObsStatus,
     Outcome,
     SerinApiError,
     SerinClient,
@@ -116,6 +118,39 @@ async def test_validation(
         await controller.set_setpoint("z1", "warm")
     # z10 runs auto_heat: the auto range applies.
     assert (await controller.set_setpoint("z10", 21)).ok
+
+
+async def test_preflight_destination_mode(
+    hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
+) -> None:
+    """The guest room is off in Heat. Preflight uses the requested mode's own limits."""
+    controller, _ = await make_controller(hub_client)
+    controller.validate_zone_command("z7", "setpoint", "18.0")
+    controller.validate_zone_command("z7", "setpoint", "30.0", mode="cool")
+    for zone, mode, value in (
+        ("z7", "cool", "18.0"),
+        ("z7", "fan", "22.0"),
+        ("z7", "cool", "22.25"),
+        ("z6", "heat", "22.0"),  # cooling only
+    ):
+        with pytest.raises(SerinValidationError):
+            controller.validate_zone_command(zone, "setpoint", value, mode=mode)
+    assert not hub.controller.records
+
+
+async def test_preflight_band_destination(
+    single: RunningMock, session: aiohttp.ClientSession, make_controller: ControllerFactory
+) -> None:
+    """A band belongs to Auto, where it takes the place of a single target."""
+    single.controller.set_reading(1, "mode", "heat")
+    controller, _ = await make_controller(client_for(session, single))
+    band = {"heat": "19.0", "cool": "25.5"}
+    controller.validate_zone_command("z1", "setpoint_band", band, mode="auto")
+    with pytest.raises(SerinValidationError):
+        controller.validate_zone_command("z1", "setpoint_band", band, mode="cool")
+    with pytest.raises(SerinValidationError):
+        controller.validate_zone_command("z1", "setpoint", "21.0", mode="auto")
+    assert not single.controller.records
 
 
 async def test_setpoint_band_checks(
@@ -396,6 +431,37 @@ async def test_filter_reset_read_by_id(
     assert result.source == "readback"
     assert result.kind == "filter_reset"
     assert result.ns_reason == "unsupported"
+
+
+async def test_commands_replacement(
+    hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
+) -> None:
+    """New stream evidence cannot authorize commands against an old static read."""
+    controller, _ = await make_controller(hub_client)
+    state = controller.state
+    state.units[4] = replace(state.units[4], equipment_id=256)
+    for key in ("mode", "filter_sign"):
+        state.readings[4][key] = replace(state.readings[4][key], equipment_id=256)
+    with pytest.raises(SerinValidationError):
+        await controller.set_mode("z4", "heat")
+    with pytest.raises(SerinValidationError):
+        await controller.filter_reset(4)
+    assert not hub.controller.records
+
+
+async def test_commands_wait_for_status_recovery(
+    hub: RunningMock, hub_client: SerinClient, make_controller: ControllerFactory
+) -> None:
+    controller, _ = await make_controller(hub_client)
+    readings = controller.state.readings[4]
+    for key in ("mode", "filter_sign"):
+        readings[key] = replace(readings[key], status=ObsStatus.DOWN)
+    assert controller.state.zone_mode("z4") == "cool"  # the raw inspector still works
+    with pytest.raises(SerinValidationError):
+        await controller.set_setpoint("z4", 21)
+    with pytest.raises(SerinValidationError):
+        await controller.filter_reset(4)
+    assert not hub.controller.records
 
 
 async def test_filter_reset_needs_a_current_sign(

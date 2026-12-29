@@ -105,6 +105,7 @@
         "key": {"type": "string", "minLength": 1},
         "value": {"type": "string"},
         "age_us": {"type": ["integer", "null"], "minimum": 0},
+        "seq": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
         "freshness": {"type": "string"},
         "validity": {"type": "string"},
         "status": {"type": "string"}
@@ -118,9 +119,20 @@
     "cond": {
       "type": "object",
       "required": ["def", "subject", "state", "occurrence_id"],
+      "allOf": [
+        {
+          "if": {"required": ["subject_kind"]},
+          "then": {"properties": {"subject": {"minimum": 1}}}
+        },
+        {
+          "if": {"required": ["subject_kind"], "properties": {"subject_kind": {"const": "equipment_id"}}},
+          "else": {"properties": {"subject": {"maximum": 255}}}
+        }
+      ],
       "properties": {
         "def": {"type": "string", "minLength": 1},
-        "subject": {"type": "integer", "minimum": 0, "maximum": 255, "description": "0 for the controller, else a unit's addr (S28)"},
+        "subject": {"type": "integer", "minimum": 0, "description": "0 for the controller, else the unit subject (S28)"},
+        "subject_kind": {"enum": ["addr", "equipment_id"]},
         "state": {"enum": ["present", "cleared"]},
         "occurrence_id": {"type": "integer"},
         "fault_code": {"type": "string", "description": "optional, on unit_fault_recorded only: absent when the controller no longer holds the evidence"}

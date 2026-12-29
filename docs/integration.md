@@ -20,8 +20,8 @@ Assistant when it occurs, so Home Assistant does not poll it.
 ## Installation
 
 1. Install the integration through the Home Assistant Marketplace (HACS),
-   or copy the folder `custom_components/serin` into the `custom_components`
-   folder of your Home Assistant configuration.
+   or copy `custom_components/serin` from the [latest release](https://github.com/Serin-Labs/serin-homeassistant/releases/latest)
+   into the `custom_components` folder of your Home Assistant configuration.
 2. Restart Home Assistant. Home Assistant can discover controllers only
    after this restart.
 3. Home Assistant finds Serin controllers on your network by itself. Go to
@@ -42,7 +42,8 @@ Assistant when it occurs, so Home Assistant does not poll it.
 | Host | The IP address of the controller, or its host name, for example `serin-3f2a.local`. |
 | Password | Only when the controller has a password. The password of the controller's web page. |
 
-The integration has no options.
+After setup, you can choose whether diagnostic entities
+[follow detailed polling](#follow-detailed-polling). This option is off by default.
 
 ## Removal
 
@@ -60,10 +61,10 @@ Home Assistant.
 
 | Device | Entities |
 |---|---|
-| The controller | Firmware update (shows the installed and the offered version), **Unit bus** problem |
+| The controller | **Firmware version**, **Firmware update**, **Bus down** problem |
 | Each zone | Climate entity |
-| Each indoor unit | Room temperature, **Filter**, **Fault**, **Running** (disabled by default), **Reset filter sign** button, **Communication** and **Recorded fault** problems |
-| Each outdoor unit | Outdoor temperature, compressor frequency, **Fault**, **Communication** and **Recorded fault** problems |
+| Each indoor unit | Room temperature, **Filter**, **Fault**, **Power (status report)** or **Running** (disabled by default), **Reset filter sign** button when supported, **Unit unreachable** and **Recorded fault** problems |
+| Each outdoor unit | Outdoor air temperature, compressor frequency, **Compressor running**, **Compressor operating hours** when supported, **Fault**, **Unit unreachable** and **Recorded fault** problems |
 
 A zone with one indoor unit is one device that holds the climate entity
 and the unit's entities. A zone with more than one unit is a device for the
@@ -72,6 +73,38 @@ with one unit is one device.
 
 A unit shows only the readings it sends. Power and energy sensors show for
 units that send them.
+
+On M-NET, update both the controller and the integration to see **Power
+(status report)**. The controller identifies this as a second power report.
+The climate entity uses the newer power reading. Older firmware leaves this
+reading labeled **Running**, and the climate entity uses the primary power
+reading alone. **Thermostat demand** tells you whether the indoor unit
+is calling for conditioning. **Outdoor unit mode** shows the mode.
+
+On M-NET, **Compressor running** appears on the outdoor unit once
+the controller reports a current, valid activity reading. A positive
+compressor frequency means On and zero means Off. Missing, stale or
+invalid readings then show as unknown.
+With older firmware, check **Compressor frequency** directly. The indoor
+power setting cannot tell you whether the compressor is running. The
+older **Outdoor unit running** flag can read Off during heating. It
+remains a separate service reading with its own history.
+
+**Compressor operating hours** shows the counter the outdoor unit reports.
+Home Assistant enables it by default once the controller is set to read
+it and receives a current, valid value. Zero is a valid count. If the
+reading later expires, the sensor shows unknown.
+
+**Recorded fault** shows an issue the controller has recorded. Current
+M-NET firmware has no live fault source for opening a new issue. An old
+malfunction log is historical and cannot open one. An off state or an
+empty list of issues does not establish that the unit is healthy.
+
+When equipment moves or is replaced, use firmware that identifies the
+subject of each issue. Older firmware can send an address or an equipment
+number without saying which. If those numbers identify different units,
+the integration leaves the issue unassigned. An old equipment number
+that now names only a reused address can still be mistaken for that address.
 
 ### Service readings
 
@@ -83,21 +116,24 @@ firmware sends no list, and then only the entities above show.
 
 - Each described reading of a unit is a diagnostic sensor. A reading that
   is on or off is a diagnostic binary sensor.
-- The controller names these entities in English. Home Assistant does not
-  translate the names.
-- A reading that the controller reads now is enabled. A reading that the
-  controller does not read now is disabled. The controller reads some
-  readings only when you turn on more detailed polling in its settings.
-- When the controller starts to read a disabled reading, Home Assistant
-  enables its entity. About 30 seconds later, Home Assistant loads the
-  integration again, as it does when you enable an entity yourself.
-- Home Assistant does not change an entity that you enabled or disabled
-  yourself, and it does not disable an entity when the controller stops
-  reading it.
+- The controller supplies English names. Identifying the equipment can
+  refine a name. Your custom name and entity ID stay the same.
+- For ordinary readings, Home Assistant enables an entity once the
+  controller is set to read it. To see more readings, turn on the
+  corresponding group in **Detailed polling** on the controller.
+- Some fields depend on the equipment. For these fields, the controller
+  must also report a usable value before Home Assistant creates an entity
+  or enables one the integration disabled. A one-off read with the group
+  off does not create an entity.
+- Service-only readings stay disabled until you enable them yourself.
+- When Home Assistant enables an existing entity, it reloads the integration
+  about 30 seconds later.
+- Home Assistant preserves your manual choices. By default, stopping a
+  polling group leaves its existing entities enabled.
 - If you turned off **Enable newly added entities** in the system options
   of the controller's entry, all new service readings are disabled, and
   Home Assistant does not enable them. Enable the entities that you want.
-- A reading with no value yet shows as unknown.
+- Missing, stale or unreliable readings show as unknown.
 - Pressures show in kPa or in the pressure unit of your Home Assistant,
   without decimals. Temperatures show with one decimal, also in °F.
 - Home Assistant applies the display precision where it shows a value. The
@@ -107,6 +143,27 @@ firmware sends no list, and then only the entities above show.
   `states('sensor.x', rounded=True)` shows the rounded value.
 - When a reading leaves the controller's list, for example after a firmware
   update, Home Assistant removes its entity.
+
+### Follow detailed polling
+
+To stop recording a group's readings when you turn the group off, go to
+**Settings** > **Devices & services** > **Serin** and open the controller's
+options. Turn on **Follow detailed polling** and select the existing
+readings you want to include. The setting is off by default.
+
+A disabled entity stops recording new history and cannot be used in
+automations. Its entity ID and existing history stay in place. When the
+group starts again, Home Assistant enables the reading once it qualifies.
+Changing the interval or temporarily losing contact with a unit leaves
+the entity enabled.
+
+New supported readings supplied only by detailed polling follow the
+setting automatically. This requires controller firmware that identifies
+these readings. Standing readings, service-only fields, and entities you
+disabled yourself are excluded. You can stop following one reading by
+changing its enabled status manually or clearing it in the options. Turn
+the setting off to keep all entities at their current status and return to
+the default behavior.
 
 ### Supported functions
 
@@ -123,11 +180,51 @@ The climate entity of a zone can:
 The options in each list are the options that the zone's units accept. The
 controller's web page sets which modes and positions a zone shows.
 
-The **Reset filter sign** button is available while the unit reports a
-current filter sign. Select it after you clean the filter.
+For a combined mode and temperature request, Serin checks the target
+against the new mode before sending a change. It waits for the unit to
+report that mode before sending the temperature. If only the mode takes
+effect, check the reported mode and setpoint before trying again.
+Fahrenheit controls use 1 °F steps on half-degree Celsius equipment and
+2 °F steps on whole-degree equipment. The integration rounds an in-range
+target to the nearest supported Celsius value.
 
-The firmware update entity only shows if an update is available. To
-install an update, use the controller's web page.
+The **Reset filter sign** button appears when the unit first offers the
+command. It becomes unavailable when the unit withdraws the command.
+Select it after you clean the filter.
+
+**Firmware version** in Diagnostic shows the version running on the
+controller. You can also find it in Device info. **Firmware update**
+shows whether the controller has verified an available update. It can
+show **Unknown** until a check succeeds, even while the installed version
+is known. Install updates from the controller's web page.
+
+Home Assistant remembers existing entities and your choices. After an
+upgrade, an old TH4 or malfunction-source entry can therefore remain
+visible even if a fresh setup would omit it or keep it disabled.
+
+### Optional Filter sign reset event
+
+If any unit offers **Reset filter sign**, you can enable **Filter sign
+reset** under **Events** on the controller. It starts disabled. Each
+completed request from this integration reports one result.
+
+- **Confirmed** means the unit replied and a fresh reading showed a clear
+  sign. This can happen even if the sign was already clear.
+- **Not sent** means the command never reached the bus.
+- **Unconfirmed** means confirmation was missing. The reset may have worked.
+  Check the **Filter** reading before deciding whether to press again.
+
+A timeout alone produces no event. Cleaning, a reset at a wall remote and
+a change to the sign cannot be inferred from this event. The button and
+the **Filter** reading work while the event is disabled.
+
+To get a notification, choose the **Event received** automation trigger,
+select the controller's **Filter sign reset** entity, then choose **Not
+sent** and **Unconfirmed**. The attribute
+`trigger.to_state.attributes.unit_name` gives the affected unit's name
+at the time of the request. `trigger.to_state.attributes.unit_key` gives
+its stable key within that controller. Use queued mode to preserve repeated
+results. A reconnection alone produces no event.
 
 ## Data updates
 
@@ -138,7 +235,7 @@ unavailable, and Home Assistant connects again by itself: first after
 1 second, then after longer times, to a maximum of 60 seconds.
 
 A unit that the controller cannot reach makes its entities unavailable.
-Its **Communication** problem entity stays available and shows the
+Its **Unit unreachable** problem entity stays available and shows the
 problem.
 
 ## Examples and use cases
@@ -171,9 +268,12 @@ automation:
   web page.
 - The integration does not change the controller's settings, zones or
   names. Use the controller's web page.
-- If the controller also publishes to Home Assistant through MQTT, each
-  zone shows two times. Turn off MQTT discovery on the controller, or
-  disable the MQTT entities.
+- If you use both integrations, each zone can appear twice. To keep
+  MQTT for other consumers, open **Settings → Integrations → MQTT broker**
+  on a controller that offers **Home Assistant discovery** and clear that
+  option. This removes its MQTT entities from Home Assistant and can lose
+  custom names. To keep those entries, disable them in Home Assistant
+  instead.
 - Home Assistant sends one command at a time to a controller.
 - A service reading has the name that the controller gives it, in English.
   The controller does not send the display precision or the words that a

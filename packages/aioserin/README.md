@@ -56,7 +56,7 @@ async with aiohttp.ClientSession() as session:
 | `Event(type, message, error)`, `EventType` | `CONNECTED`, `SYNCED`, `MESSAGE`, `COMMON`, `DISCONNECTED`, `STOPPED` |
 | messages | `DeviceMessage`, `ZoneMessage`, `UnitMessage`, `ObsMessage` (`number`, `is_on`, `word`, `is_current`), `SeenMessage`, `CondMessage`, `BoundaryMessage`, `OutcomeMessage`, `UnknownMessage`; `parse_message()` |
 | `CommandResult` | `outcome`, `ns_reason`, `category`, `source` (`post`, `stream`, `readback`); `raise_for_outcome()` |
-| described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`), `DescribedReading`, `ReadingKind`, `Quantity`; `READING_KEYS`, the named keys a client skips in the described lists (contract 7.7 rule 2) |
+| described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`, `role`, `name`, `presentation`, `poll_controlled`), `DescribedReading`, `ReadingKind`, `Quantity` and `READING_KEYS`, the named keys a client skips in the described lists (contract 7.7 rule 2) |
 | helpers | `decimal_text`, `parse_decimal`, `problem_slug`, `make_request_id`, `token_name_for`, `not_sent_category` |
 
 ### Exceptions
@@ -136,6 +136,8 @@ SerinError
   `NUMBER` or `TEXT` by kind (`BOOLEAN` for `onoff`; the word stays in
   `quantity_word`). A malformed `readings` never fails the static read. A
   controller that sends none gives empty lists and nothing else changes.
+  `described(addr)` includes the unit's optional `role` (`power_report` or
+  `running`). Unknown or missing roles give `None`.
   The stream's state holds every reading the controller sends, described or
   not, in `state.readings[addr][key]`; `ObsMessage.known` stays true only for
   the named keys of section 8.

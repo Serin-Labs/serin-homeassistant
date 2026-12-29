@@ -714,13 +714,19 @@ carry, each with `polled`.
 |---|---|---|---|
 | `key` | string | req | a key of the top-level `readings` |
 | `polled` | boolean | req | `true` when the controller reads this key from this unit as it is set up now; `false` for a key that only a poll group reads while that group is off |
+| `name` | string | opt | English name for this unit alone. A missing, blank or malformed value leaves the top-level name in force. |
+| `poll_controlled` | boolean | opt | `true` only if configured detailed polling groups are the sole source for this unit's reading. `polled` then says whether any such group is scheduled. A temporary pause leaves this unchanged. |
+| `presentation` | string | opt | `normal`, `conditional` or `service_only`. Absence or an unknown word preserves the original enablement rules. |
+| `role` | string | opt | `power_report` marks this unit's `operation_on` as a second report of the power setting (section 8). `running` marks a described `onoff` reading as actual activity of a component. Ignore absent, malformed and unknown roles. |
 
 Rules:
 
 1. The lists come from what a unit's class and series can carry, not from
    what has been observed, so a reading never changes the document (S31).
-   They change when the firmware changes, when a unit joins or leaves, and
-   when the person changes detailed polling; `crev` then moves (7.6).
+   They change when the firmware changes, when a unit joins or leaves, or
+   when the person changes detailed polling. Identifying a unit's class or
+   series may also change a name or presentation. Each change to the
+   document changes `crev` (7.6). An ordinary sample leaves it alone.
 2. A controller describes readings, not the settings of a unit. A
    setting here is a value stored in the unit to configure it, such as an
    installer setting; a controller leaves such values out of the lists.
@@ -744,12 +750,26 @@ Rules:
 **How the Home Assistant integration shows them (informative).** One
 diagnostic entity for each described key of each unit: a binary sensor for
 `onoff`, a sensor otherwise; an `enum` or `text` reading is a text sensor.
-It is enabled when first seen with `polled` `true` and disabled otherwise.
-When `polled` later becomes `true`, the integration enables an entity it
-disabled itself; it never changes one the person enabled or disabled, and
-it does not disable an entity when `polled` becomes `false`. Its unique
-identity is the controller's `device_id`, the unit's `equipment_id` and
-the key. Appendix D, N11 and N12, say how the integration reads the
+An `onoff` reading with `role: "running"` gets the running device class.
+For example, a controller can report `compressor_running` from its
+compressor frequency. The client uses the activity observation itself
+and its freshness and validity, even when frequency is also available.
+For `normal` readings and older producers, the integration enables a new
+entity when `polled` is `true`. A `conditional` reading also needs a current,
+valid observation showing support before first automatic enablement.
+A `service_only` reading remains available for manual enablement. These
+choices leave `polled` as the configured source, independent of presentation.
+When a reading qualifies later, the integration enables an entity it
+disabled itself. By default turning a group off leaves the entity enabled.
+The optional **Follow detailed polling** setting can also disable managed
+entities when `polled` changes to `false`. This requires an explicit
+`poll_controlled: true`, a boolean `polled` and a stable equipment identity.
+New qualifying readings may follow automatically after opt-in. Existing
+enabled readings require individual selection. The integration tracks
+each managed unique ID and its last enabled state per config entry. A
+manual override releases that ID. A service-only reading cannot follow.
+The entity's unique identity is the controller's `device_id`, the unit's
+`equipment_id` and the key. Appendix D, N11 and N12, say how the integration reads the
 members.
 
 ## 8. Readings
@@ -772,7 +792,7 @@ ignores it.
 | `vane` | indoor | a word of 7.5's `vane` row | the vertical vane setting |
 | `hvane` | indoor | a word of 7.5's `hvane` row | the horizontal vane setting |
 | `intake_temp` | indoor | number | room temperature, °C |
-| `operation_on` | indoor | `on`, `off` | the unit is conditioning now (its thermostat is on) |
+| `operation_on` | indoor | `on`, `off` | the unit is conditioning now (its thermostat is on), except when this unit explicitly declares `role: "power_report"` (§7.7) |
 | `fault` | indoor, outdoor | text | the fault code the unit reports, as text; `""` when it reports none |
 | `filter_sign` | indoor | `on`, `off` | the filter sign is lit |
 | `ambient_temp` | outdoor, or the one unit | number | outdoor air temperature, °C |
@@ -808,8 +828,16 @@ Two facts about a unit are not readings. They are members of the stream's
 
 - A unit that is not `reachable` makes its entities unavailable, except its
   issue entities (section 11).
-- A reading whose `validity` is `invalid` is unknown.
-- A `stale` reading is the last value, shown as such.
+- Show a reading as current only with `validity` equal to `valid` and
+  `freshness` equal to `current`. Otherwise show unknown. A blank `enum`
+  word is unknown. The empty fault code still means clear.
+- Show an active mode only for a reachable member with current power On.
+  Read power from `power` alone unless the unit declares `operation_on`
+  as a `power_report`. With both sources, select the newer observation
+  by `seq` within the same equipment identity and controller epoch **before**
+  testing validity and freshness. If they cannot be ordered, use a value
+  only if both are current and agree. A new epoch or equipment identity
+  discards previous evidence. Read the action from `climate_action` alone.
 - A zone shows the readings of its `shown` unit (9.5); a zone whose
   `shown` is `0` has no reachable member.
 
@@ -846,7 +874,8 @@ when it refuses the connection.
 | `1012` | `restart` | the controller is restarting | reconnect (9.10) |
 | `1001` | `shutdown` | the controller is shutting down | reconnect (9.10) |
 | `1011` | `internal` | a controller bug | reconnect (9.10) |
-| `4000`, `4001` | `resnapshot-required`, `snapshot-superseded` | resume only | reconnect (9.10) |
+| `4000` | `resnapshot-required` | resume failure, live ring gap or withdrawal of a previously delivered discovery reading | reconnect for a fresh snapshot (9.10) |
+| `4001` | `snapshot-superseded` | resume only | reconnect (9.10) |
 
 A controller closes a client that has not taken a message for about one
 second without a close frame (the client sees `1006`).
@@ -987,15 +1016,21 @@ One reading.
 | `freshness` | string | req | `current`, `stale` or `unknown` |
 | `validity` | string | req | `valid`, `suspect`, `invalid` or `unknown` |
 | `status` | string | req | `down` (unit unreachable), `unknown`, `stale` or `ok`, in that precedence |
-| `seq`, `obs_time_us`, `validity_reason`, `provenance`, `time_status`, `time_epoch_s` | | opt | serin-multi's members |
+| `seq` | integer | opt | observation order within a controller epoch, encoded as (epoch × 2³²) + counter. The stream message number `n` orders delivery only. |
+| `obs_time_us`, `validity_reason`, `provenance`, `time_status`, `time_epoch_s` | | opt | serin-multi's members |
 
 **Settled here (S20):** the required set above is what a client needs to
 show a value honestly; serin-multi's other members are optional in the
 Common API.
 
-The stream sends only readings the controller holds. Nothing is sent when
-a reading goes away (but see `fault`, section 8). A reading is sent again
-when its `freshness` or `status` changes.
+The stream excludes readings restored from storage. A disappearing reading
+has no `obs` removal delta (see also `fault`, section 8). When discovery
+withdraws a reading already sent to a client, serin-multi can close with
+`4000`. The client rebuilds its readings from the fresh replay and drops
+values absent from that replay. A reading is sent again
+when its `freshness` or `status` changes, even at the same `seq`.
+A client ignores a malformed `seq` and never compares sequence numbers
+across epochs.
 
 ```json
 {"t":"obs","n":57,"unit":3,"equipment_id":3,"key":"intake_temp","value":"22.5","age_us":132236,"freshness":"current","validity":"valid","status":"ok"}
@@ -1013,7 +1048,8 @@ watermark sends `0`. A client of this API need not use it.
 | Member | Type | | Meaning |
 |---|---|---|---|
 | `def` | string | req | the definition (section 11) |
-| `subject` | integer | req | the subject: `0` for the controller, else a unit's bus address, `addr` (11.1) |
+| `subject` | integer | req | `0` for the controller, otherwise a unit subject (11.1) |
+| `subject_kind` | string | opt | `addr` or `equipment_id` on unit issues (11.1). Omit for the controller |
 | `state` | string | req | `present` or `cleared` |
 | `occurrence_id` | integer | req | which activation of this issue; it changes when the issue comes back |
 | `fault_code` | string | opt | on a `unit_fault_recorded` issue: the recorded fault code, as text. Absent when the controller no longer holds the evidence of the record |
@@ -1328,12 +1364,20 @@ other definition.
 | `unit_unreachable` | a unit | the unit stopped answering |
 | `unit_fault_recorded` | a unit | the unit recorded a fault. `fault_code` carries it while the controller holds the evidence (9.8). It stays until it is cleared (11.3) or the unit's input changes |
 
-**Settled here (S28).** A unit subject is the unit's bus address, `addr`.
-serin-multi's conditions mark each unit definition "subject is a unit
-address", and its REST routes and stream send that. A client joins the
-`addr` to the unit's `equipment_id` through `GET /api/v1/common` (7.3), as
-it does for readings. (An earlier draft of this text said
-`equipment_id`; that was wrong.)
+**Unit subjects (S28).** A producer can mark its existing numeric unit
+subject with `subject_kind`. Join `addr` to the unit's address and
+`equipment_id` to its equipment identity in `GET /api/v1/common` (7.3).
+Use the same join for replay and live changes. A recorded fault can outlive
+the unit. Keep an unmatched equipment subject separate from a replacement
+at the same address. A unit that moves keeps its equipment identity.
+
+An unmarked v1 subject normally names an address. Earlier M-NET firmware
+sent an equipment identity in that field. Use a unique match when the
+current units agree or only one interpretation matches. If the two point
+to different units, or the kind is unknown, leave the issue unresolved.
+The census alone cannot distinguish an old, departed equipment identity
+from a reused address. Producers should mark unit subjects to remove this
+ambiguity.
 
 The issue's title and text are the client's own translations keyed by
 `def`. The API sends no text for them. An issue entity follows only the
@@ -1347,8 +1391,8 @@ unreachable.
 ### 11.3 Clearing an issue
 
 `POST /api/v1/conditions/{def}/{subject}/clear`, no body, scope `respond`.
-`{subject}` is the `cond` message's `subject`: `0`, or a unit's `addr`
-(S28).
+Copy the original numeric `subject` from the `cond` message into the URL,
+including for an equipment identity (S28).
 
 | Status | Body or type | Meaning |
 |---|---|---|
@@ -1432,12 +1476,12 @@ S32 added, when the design made the static read a static view
 | S25 | 10.3 | `mode` to an off member powers it on first |
 | S26 | 10.4 | a well-formed but unacceptable value is admitted and ends `bad_arg`; only a malformed one is `400` |
 | S27 | 10.6 | the raise rule for `ns_reason` words the design did not map |
-| S28 | 11.1 | a unit issue's subject is its `addr`; the client joins it to `equipment_id` through the static read. Corrected 2026-12-19 after serin-multi #2049 (an earlier draft said `equipment_id`) |
+| S28 | 11.1 | an optional `subject_kind` distinguishes a unit's `addr` from its `equipment_id`. The v1 address convention of 2026-12-19 and older unmarked M-NET equipment subjects coexist |
 | S29 | 10.3 | a malformed `setpoint_band` value is `400`; repeats compare the two numbers; outcomes carry the value as posted |
 | S30 | 10.8 | the unit route's read-back is used only after a lost stream. The rest of 10.8 follows the route serin-multi built (it replaced this text's earlier choices on reachability, `404` and the read-back) |
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
-| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
+| S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled` and optional `name`, `presentation`, `role`, `poll_controlled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
 
 ## Appendix B: problem types
 
@@ -1490,7 +1534,7 @@ the mock controller, except where a date is given.
 | R6 | 7.5.1, 8 | Firmware stays as it is: on/off readings may come in either case, and a client compares them without case; a client never sends a setpoint in `fan`, and a controller's answer to one is not specified |
 | R7 | — | The repository's CI runs on every pull request and every push to `main` |
 | R8 | 2, 10.3 | The `setpoint_band` value is decimal text, `{"heat":"20.0","cool":"24.0"}`, so one number rule holds for every command value |
-| R9 | 7.7 | 2026-12-20. Users want every reading the firmware decodes, and the list changes as the firmware learns more units, so the controller describes its readings in the static read and the integration holds no list of them: one diagnostic entity per described key of each unit, enabled when first seen polled, and enabled later by the integration only when it disabled it itself |
+| R9 | 7.7 | 2026-12-20. Users want every reading the firmware decodes, and the list changes as the firmware learns more units, so the controller describes its readings in the static read and the integration holds no list of them: one diagnostic entity per described key of each unit, enabled when first seen polled, and enabled later by the integration only when it disabled it itself. Follow detailed polling (7.7) is off by default and extends this only for readings the owner opts into managing. |
 
 ## Appendix D: not ruled yet
 
@@ -1526,5 +1570,5 @@ depends on each:
 | N8 | 7.5.4, 10.8 | The filter reset is offered while the unit's element is listed and available and its `filter_sign` reading is `current` and `valid`, lit or clear |
 | N9 | 8.1, 11.1 | A unit's entities follow its `reach` (`reachable` only); its issue entities follow only the controller's stream, so an unreachable unit's issues stay visible |
 | N10 | 10.6 | `409 stale-request-id` gets one new request id and one retry; a lost transport answer to a `POST` is sent once more with the same request id, which the controller does not admit twice (10.2) |
-| N11 | 7.7 | A described reading is read leniently, element by element: an element that is not an object, or lacks a non-empty string `key` or `name`, or a string `kind`, is skipped; a second element with the same key is skipped; a unit's key with no description at the top is skipped; a `polled` that is not a boolean is `false`; a `kind` the client does not know is `text`. A malformed `readings` never fails the static read |
+| N11 | 7.7 | A described reading is read leniently, element by element: an element that is not an object, or lacks a non-empty string `key` or `name`, or a string `kind`, is skipped; a second element with the same key is skipped; a unit's key with no description at the top is skipped; a `polled` that is not a boolean is `false`; a `kind` the client does not know is `text`. A malformed `readings` never fails the static read. A unit's missing, blank or malformed name falls back to the shared description. Ignore malformed or unknown `presentation` and `role` values. Ignore `poll_controlled` unless both it and `polled` are booleans. |
 | N12 | 7.7 | Home Assistant's pressure class has no MPa, so a `pressure` reading in `MPa` is shown in kPa (the value times 1000), as serin-multi's own MQTT discovery does; a unit the class does not accept leaves the entity without a device class. Display precision comes from `quantity`, as the document carries none: 1 decimal for `room_temperature`, `temperature`, `temperature_delta` and `current`; 0 for `frequency`, `voltage`, `percent`, `pulse` and `step`; 0 for `pressure` (2 in bar, atm or inHg), so a kPa value converted to psi has 0 too; none for `number` and an unknown word, which show as received. Home Assistant adjusts it when it converts a unit and applies it only where a state is shown; the state holds the unrounded value |

@@ -277,7 +277,7 @@ async def test_other_device_at_address_stops(
     token is not sent there again."""
     await setup_entry(hass, hub_entry)
     coordinator = hub_entry.runtime_data
-    entity = "binary_sensor.example_house_unit_bus"
+    entity = "binary_sensor.example_house_bus_down"
     assert hass.states.get(entity).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
 
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
@@ -379,6 +379,9 @@ async def test_names_and_firmware_follow(
     assert controller is not None
     assert controller.name == "Example Home"
     assert controller.sw_version == "1.5.0"
+    version = hass.states.get("sensor.example_house_firmware_version")
+    assert version is not None
+    assert version.state == controller.sw_version
 
 
 async def test_unnamed_zones(
@@ -471,10 +474,23 @@ async def test_single_rename(
     await wait_for(lambda: name() == "Den")
 
 
-async def test_mode_not_followed(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
-    """A zone whose mode reading does not follow in time still gets its
-    setpoint (contract 9.4 orders neither)."""
+async def test_mode_not_followed(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A confirmed command alone cannot substitute for the matching reading (9.4)."""
     await setup_entry(hass, hub_entry)
     coordinator = hub_entry.runtime_data
-    await coordinator.async_wait_zone_mode("z4", "heat", 0.05)
+    with pytest.raises(TimeoutError):
+        await coordinator.async_wait_zone_mode("z4", "heat", 0.05)
     await coordinator.async_wait_zone_mode("z4", "cool", 0.05)
+    # Only auto has submodes. The shown unit must supply a current reading.
+    await coordinator.async_wait_zone_mode("z10", "auto", 0.05)
+    with patch("aioserin.ObsMessage.is_current", False), pytest.raises(TimeoutError):
+        await coordinator.async_wait_zone_mode("z4", "cool", 0.05)
+    with (
+        patch("aioserin.LiveState.unit_available", return_value=False),
+        pytest.raises(TimeoutError),
+    ):
+        await coordinator.async_wait_zone_mode("z4", "cool", 0.05)
+    hub.controller.set_reading(4, "mode", "heat")
+    await coordinator.async_wait_zone_mode("z4", "heat", 1)
