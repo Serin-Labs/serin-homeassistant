@@ -1,10 +1,22 @@
 {
   "entity": {
     "binary_sensor": {
+      "bus_degraded": {
+        "default": "mdi:lan-check",
+        "state": {
+          "on": "mdi:lan-pending"
+        }
+      },
       "bus_down": {
         "default": "mdi:lan-check",
         "state": {
           "on": "mdi:lan-disconnect"
+        }
+      },
+      "ctl_addr_occupied": {
+        "default": "mdi:ip-network",
+        "state": {
+          "on": "mdi:alert-circle"
         }
       },
       "fault": {
@@ -19,10 +31,19 @@
           "on": "mdi:air-filter-remove"
         }
       },
+      "group_map_changed": {
+        "default": "mdi:group"
+      },
       "running": {
         "default": "mdi:hvac-off",
         "state": {
           "on": "mdi:hvac"
+        }
+      },
+      "state_persist_failed": {
+        "default": "mdi:harddisk",
+        "state": {
+          "on": "mdi:harddisk-remove"
         }
       },
       "unit_fault_recorded": {
@@ -45,6 +66,64 @@
     },
     "climate": {
       "zone": {
+        "state_attributes": {
+          "fan_mode": {
+            "default": "mdi:fan",
+            "state": {
+              "auto": "mdi:fan-auto",
+              "high": "mdi:fan-speed-3",
+              "low": "mdi:fan-speed-1",
+              "mid_high": "mdi:fan-speed-2",
+              "mid_low": "mdi:fan-speed-1",
+              "quiet": "mdi:fan-minus"
+            }
+          },
+          "swing_horizontal_mode": {
+            "default": "mdi:arrow-left-right",
+            "state": {
+              "stopped": "mdi:arrow-collapse-horizontal",
+              "swing": "mdi:arrow-left-right-bold"
+            }
+          },
+          "swing_mode": {
+            "default": "mdi:arrow-up-down",
+            "state": {
+              "auto": "mdi:arrow-oscillating",
+              "swing": "mdi:arrow-up-down-bold"
+            }
+          }
+        }
+      },
+      "zone_three_speed": {
+        "state_attributes": {
+          "fan_mode": {
+            "default": "mdi:fan",
+            "state": {
+              "auto": "mdi:fan-auto",
+              "high": "mdi:fan-speed-3",
+              "low": "mdi:fan-speed-1",
+              "mid_high": "mdi:fan-speed-2",
+              "mid_low": "mdi:fan-speed-1",
+              "quiet": "mdi:fan-minus"
+            }
+          },
+          "swing_horizontal_mode": {
+            "default": "mdi:arrow-left-right",
+            "state": {
+              "stopped": "mdi:arrow-collapse-horizontal",
+              "swing": "mdi:arrow-left-right-bold"
+            }
+          },
+          "swing_mode": {
+            "default": "mdi:arrow-up-down",
+            "state": {
+              "auto": "mdi:arrow-oscillating",
+              "swing": "mdi:arrow-up-down-bold"
+            }
+          }
+        }
+      },
+      "zone_four_speed": {
         "state_attributes": {
           "fan_mode": {
             "default": "mdi:fan",

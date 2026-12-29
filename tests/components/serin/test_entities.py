@@ -1,5 +1,6 @@
 """Tests of the sensor, binary sensor, button and update entities."""
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -381,3 +382,137 @@ async def test_temperature_precision_in_fahrenheit(
         state = hass.states.get(entity_id)
         assert state is not None
         assert state.attributes["unit_of_measurement"] == "°F"
+
+
+async def test_optional_controller_issues(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Only declared controller issues on subject zero, across replay, live changes and removal."""
+    ctrl = hub.controller
+    labels = {
+        "bus_degraded": "Bus errors",
+        "state_persist_failed": "Device storage error",
+        "ctl_addr_occupied": "Controller address in use",
+        "group_map_changed": "Group map changed",
+    }
+
+    def entity_id(key: str) -> str | None:
+        return entity_registry.async_get_entity_id(
+            Platform.BINARY_SENSOR, DOMAIN, f"{HUB_ID}_{key}"
+        )
+
+    async def wait_state(eid: str, state: str) -> None:
+        await wait_for(lambda: state_of(hass, eid) == state)
+
+    ctrl.raise_issue("bus_degraded", 0)
+    ctrl.raise_issue("group_map_changed", 14)
+    await setup_entry(hass, hub_entry, [Platform.BINARY_SENSOR])
+    # Older producers can send additional conditions on their stream.
+    bus = entity_id("bus_down")
+    assert bus is not None
+    assert not any(entity_id(key) for key in labels)
+    ctrl.controller_issue_defs = ["bus_down", *labels, "future_controller_issue"]
+    ctrl.readings_changed()
+    await wait_for(lambda: all(entity_id(key) for key in labels))
+    await hass.async_block_till_done()
+    assert entity_id("future_controller_issue") is None
+    for key, label in labels.items():
+        eid = entity_id(key)
+        assert eid is not None
+        entry = entity_registry.async_get(eid)
+        assert entry is not None
+        assert entry.original_name == label
+        assert entry.entity_category is EntityCategory.DIAGNOSTIC
+        assert entry.device_class is None
+        expected = None if key == "group_map_changed" else BinarySensorDeviceClass.PROBLEM
+        assert entry.original_device_class == expected
+        assert state_of(hass, eid) == (STATE_ON if key == "bus_degraded" else STATE_OFF)
+        if key != "bus_degraded":
+            ctrl.raise_issue(key, 0)
+            await wait_state(eid, STATE_ON)
+        assert ctrl.clear_issue(key, 0)
+        await wait_state(eid, STATE_OFF)
+    assert state_of(hass, bus) == STATE_OFF
+    errors = entity_id("bus_degraded")
+    assert errors is not None
+    entity_registry.async_update_entity(
+        errors, name="Network check", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    ctrl.controller_issue_defs = None
+    ctrl.readings_changed()
+    await wait_for(lambda: not any(entity_id(key) for key in labels))
+    assert entity_id("bus_down") == bus
+    ctrl.controller_issue_defs = ["bus_down", "bus_degraded"]
+    ctrl.readings_changed()
+    await wait_for(lambda: entity_id("bus_degraded") == errors)
+    restored = entity_registry.async_get(errors)
+    assert restored is not None
+    assert restored.name == "Network check"
+    assert restored.disabled_by is er.RegistryEntryDisabler.USER
+
+
+@pytest.mark.parametrize(
+    ("invalid", "expected"),
+    [
+        ({"subject_kind": "equipment_id", "state": "cleared"}, STATE_ON),
+        ({"subject": 14, "state": "cleared"}, STATE_ON),
+        ({"state": "future"}, STATE_UNKNOWN),
+    ],
+)
+async def test_controller_issue_malformed_report(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    invalid: dict[str, str | int],
+    expected: str,
+) -> None:
+    """A malformed report does not establish the presence or absence of a controller issue."""
+    ctrl = hub.controller
+    ctrl.controller_issue_defs = ["bus_down", "ctl_addr_occupied", "bus_degraded"]
+    ctrl.raise_issue("ctl_addr_occupied", 0)
+    await setup_entry(hass, hub_entry, [Platform.BINARY_SENSOR])
+    eid = "binary_sensor.example_house_controller_address_in_use"
+    assert state_of(hass, eid) == STATE_ON
+    report = ctrl.msg_cond(ctrl.issues[("ctl_addr_occupied", 0)])
+    ctrl.publish({**report, **invalid})
+    # Wait for the next controller message before checking an unchanged state.
+    ctrl.raise_issue("bus_degraded", 0)
+    await wait_for(lambda: state_of(hass, "binary_sensor.example_house_bus_errors") == STATE_ON)
+    assert state_of(hass, eid) == expected
+    assert ctrl.clear_issue("ctl_addr_occupied", 0)
+    await wait_for(lambda: state_of(hass, eid) == STATE_OFF)
+
+
+async def test_controller_issue_replay_needs_current_declaration(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """The new replay's missing issue is not an all-clear from a previous firmware."""
+    ctrl = hub.controller
+    ctrl.controller_issue_defs = ["bus_down", "bus_degraded"]
+    ctrl.raise_issue("bus_degraded", 0)
+    await setup_entry(hass, hub_entry, [Platform.BINARY_SENSOR])
+    coordinator = hub_entry.runtime_data
+    eid = "binary_sensor.example_house_bus_errors"
+    assert state_of(hass, eid) == STATE_ON
+    read_common = coordinator.controller.refresh_common
+    release = asyncio.Event()
+
+    async def delayed() -> None:
+        await release.wait()
+        await read_common()
+
+    with patch.object(coordinator.controller, "refresh_common", delayed):
+        await mock_hook(hub, "stream/drop")
+        await wait_for(lambda: state_of(hass, eid) == STATE_UNAVAILABLE)
+        del ctrl.issues[("bus_degraded", 0)]
+        ctrl.controller_issue_defs = None
+        await wait_for(lambda: coordinator.last_update_success)
+        assert state_of(hass, eid) in (STATE_UNKNOWN, STATE_UNAVAILABLE)
+        release.set()
+        await wait_for(lambda: entity_registry.async_get(eid) is None)

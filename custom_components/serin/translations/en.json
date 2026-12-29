@@ -109,8 +109,14 @@
   },
   "entity": {
     "binary_sensor": {
+      "bus_degraded": {
+        "name": "Bus errors"
+      },
       "bus_down": {
         "name": "Bus down"
+      },
+      "ctl_addr_occupied": {
+        "name": "Controller address in use"
       },
       "fault": {
         "name": "Fault",
@@ -123,11 +129,17 @@
       "filter": {
         "name": "Filter"
       },
+      "group_map_changed": {
+        "name": "Group map changed"
+      },
       "power_report": {
         "name": "Power (status report)"
       },
       "running": {
         "name": "Running"
+      },
+      "state_persist_failed": {
+        "name": "Device storage error"
       },
       "unit_fault_recorded": {
         "name": "Recorded fault",
@@ -176,6 +188,80 @@
               "low": "Low",
               "mid_high": "Medium high",
               "mid_low": "Medium low",
+              "quiet": "Quiet"
+            }
+          },
+          "swing_horizontal_mode": {
+            "state": {
+              "center": "Center",
+              "far_left": "Far left",
+              "far_right": "Far right",
+              "left": "Left",
+              "right": "Right",
+              "split": "Split",
+              "stopped": "Stopped",
+              "swing": "Swing"
+            }
+          },
+          "swing_mode": {
+            "state": {
+              "auto": "Auto",
+              "pos1": "Ceiling",
+              "pos2": "High",
+              "pos3": "Middle",
+              "pos4": "Low",
+              "pos5": "Floor",
+              "swing": "Swing"
+            }
+          }
+        }
+      },
+      "zone_three_speed": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "high": "High",
+              "low": "Low",
+              "mid_high": "Med",
+              "mid_low": "Medium low",
+              "quiet": "Quiet"
+            }
+          },
+          "swing_horizontal_mode": {
+            "state": {
+              "center": "Center",
+              "far_left": "Far left",
+              "far_right": "Far right",
+              "left": "Left",
+              "right": "Right",
+              "split": "Split",
+              "stopped": "Stopped",
+              "swing": "Swing"
+            }
+          },
+          "swing_mode": {
+            "state": {
+              "auto": "Auto",
+              "pos1": "Ceiling",
+              "pos2": "High",
+              "pos3": "Middle",
+              "pos4": "Low",
+              "pos5": "Floor",
+              "swing": "Swing"
+            }
+          }
+        }
+      },
+      "zone_four_speed": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "high": "Max",
+              "low": "Low",
+              "mid_high": "High",
+              "mid_low": "Med",
               "quiet": "Quiet"
             }
           },
