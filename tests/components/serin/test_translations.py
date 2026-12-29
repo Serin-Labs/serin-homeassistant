@@ -62,6 +62,10 @@ async def test_entity_labels(hass: HomeAssistant) -> None:
     texts = await async_get_translations(hass, "en", "entity", ["serin"])
     labels = {
         "binary_sensor.bus_down.name": "Bus down",
+        "binary_sensor.bus_degraded.name": "Bus errors",
+        "binary_sensor.state_persist_failed.name": "Device storage error",
+        "binary_sensor.ctl_addr_occupied.name": "Controller address in use",
+        "binary_sensor.group_map_changed.name": "Group map changed",
         "binary_sensor.unit_unreachable.name": "Unit unreachable",
         "binary_sensor.unit_fault_recorded.name": "Recorded fault",
         "binary_sensor.filter.name": "Filter",
@@ -81,3 +85,23 @@ async def test_entity_labels(hass: HomeAssistant) -> None:
     }
     for key, label in labels.items():
         assert texts[f"component.serin.entity.{key}"] == label
+
+
+async def test_stage_captions(hass: HomeAssistant) -> None:
+    """Only speed captions change in each zone variant. Keep vane translations and icons."""
+    texts = await async_get_translations(hass, "en", "entity", ["serin"])
+    climate = TEXTS["entity"]["climate"]
+    icons = json.loads((FOLDER / "icons.json").read_text(encoding="utf-8"))["entity"]["climate"]
+    for variant, speeds in {
+        "zone_three_speed": {"low": "Low", "mid_high": "Med", "high": "High"},
+        "zone_four_speed": {"low": "Low", "mid_low": "Med", "mid_high": "High", "high": "Max"},
+    }.items():
+        for word, label in speeds.items():
+            key = f"component.serin.entity.climate.{variant}.state_attributes.fan_mode.state.{word}"
+            assert texts[key] == label
+        for vane in ("swing_mode", "swing_horizontal_mode"):
+            assert (
+                climate[variant]["state_attributes"][vane]
+                == climate["zone"]["state_attributes"][vane]
+            )
+        assert icons[variant] == icons["zone"]
