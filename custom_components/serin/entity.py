@@ -46,10 +46,21 @@ class SerinEntity(CoordinatorEntity[SerinCoordinator]):
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: SerinCoordinator, subject: str, unique_id: str) -> None:
+    def __init__(
+        self, coordinator: SerinCoordinator, subject: str, unique_id: str, *, equipment_id: int = 0
+    ) -> None:
         super().__init__(coordinator)
         self._subject = subject
         self._attr_unique_id = f"{coordinator.device_id}_{unique_id}"
+        # Outside the address range (Common 7.3), include the equipment
+        # identity in the default entity ID. Otherwise HA can reuse a
+        # retired ID and join recorder history across a replacement.
+        self._equipment_object_id = self._attr_unique_id if equipment_id > 255 else None
+
+    @property
+    @override
+    def suggested_object_id(self) -> str | None:
+        return self._equipment_object_id or super().suggested_object_id
 
     @override
     async def async_added_to_hass(self) -> None:
@@ -80,7 +91,10 @@ class SerinUnitEntity(SerinEntity):
     def __init__(self, coordinator: SerinCoordinator, unit: Unit, key: str) -> None:
         topology = coordinator.data.topology
         super().__init__(
-            coordinator, unit_subject(unit.addr), f"{topology.unit_keys[unit.addr]}_{key}"
+            coordinator,
+            unit_subject(unit.addr),
+            f"{topology.unit_keys[unit.addr]}_{key}",
+            equipment_id=unit.equipment_id,
         )
         self.addr = unit.addr
         self._attr_device_info = self._device_info(topology.units[unit.addr])

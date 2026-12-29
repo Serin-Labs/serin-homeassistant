@@ -528,6 +528,96 @@ async def test_replacement_during_common_refresh(
         await wait_for(lambda: entity_id_of(entity_registry, "u256", OPTIONAL_COIL) is not None)
         await hass.async_block_till_done()
     assert state_of(hass, entity_id_of(entity_registry, "u256", OPTIONAL_COIL)) == "24.5"
+    replacement = registry_entry(entity_registry, "u256", "intake_temp")
+    assert replacement.entity_id != room.entity_id
+    assert state_of(hass, replacement.entity_id) == "35.5"
+
+
+async def test_unit_history_after_absence(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """The zone survives a move and replacement. Its unit readings have separate histories."""
+    controller = hub.controller
+    zone = controller.zones["z14"]
+    zone.name = ""
+    await setup_entry(hass, hub_entry)
+    room = registry_entry(entity_registry, "u14", "intake_temp")
+    assert room.entity_id == "sensor.zone_14_room_temperature"
+    climate = entity_registry.async_get("climate.zone_14")
+    assert climate is not None
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+
+    # A move keeps the equipment identity and registry entry.
+    unit = controller.units.pop(14)
+    unit.addr = 19
+    controller.units[19] = unit
+    zone.members = [19]
+    controller.bump_crev()
+    await setup_entry(hass, hub_entry)
+    moved = registry_entry(entity_registry, "u14", "intake_temp")
+    assert (moved.entity_id, moved.id) == (room.entity_id, room.id)
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+
+    # One census without the zone frees the old room entity ID.
+    del controller.units[19], controller.zones["z14"]
+    controller.bump_crev()
+    await setup_entry(hass, hub_entry)
+    assert entity_registry.async_get(room.entity_id) is None
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+
+    unit.equipment_id = 256
+    controller.units[19] = unit
+    controller.zones["z14"] = zone
+    controller.bump_crev()
+    await setup_entry(hass, hub_entry)
+    replacement = registry_entry(entity_registry, "u256", "intake_temp")
+    assert replacement.entity_id != room.entity_id
+    assert replacement.original_name == room.original_name
+    assert replacement.unique_id in replacement.entity_id
+    issue = registry_entry(entity_registry, "u256", "unit_unreachable", Platform.BINARY_SENSOR)
+    assert issue.unique_id in issue.entity_id
+    restored = entity_registry.async_get(climate.entity_id)
+    assert restored is not None
+    assert restored.id == climate.id
+
+    entity_registry.async_update_entity(
+        replacement.entity_id, new_entity_id="sensor.my_room", name="My thermometer"
+    )
+    await hass.async_block_till_done()
+    await hass.config_entries.async_reload(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    current = registry_entry(entity_registry, "u256", "intake_temp")
+    assert (current.entity_id, current.id, current.name) == (
+        "sensor.my_room",
+        replacement.id,
+        "My thermometer",
+    )
+
+
+async def test_outdoor_replacement_first_reading(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """The first outdoor report can arrive after HA removes the previous device."""
+    await setup_entry(hass, hub_entry)
+    old = registry_entry(entity_registry, "u51", "ambient_temp")
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+    unit = hub.controller.units[51]
+    unit.equipment_id = 257
+    del unit.obs["ambient_temp"]
+    hub.controller.bump_crev()
+    await setup_entry(hass, hub_entry)
+    assert entity_registry.async_get(old.entity_id) is None
+    hub.controller.set_reading(51, "ambient_temp", "18.5")
+    await wait_for(lambda: entity_id_of(entity_registry, "u257", "ambient_temp") is not None)
+    new = registry_entry(entity_registry, "u257", "ambient_temp")
+    assert new.entity_id != old.entity_id
+    assert state_of(hass, new.entity_id) == "18.5"
 
 
 @pytest.mark.parametrize("source", ["replay", "restart", "boundary", "unit", "zone"])
