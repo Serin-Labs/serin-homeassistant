@@ -1,11 +1,20 @@
-"""The static read, version and mode (contract sections 3, 5 and 7)."""
+"""The static read, version and mode, and the optional read of the
+controller's health (contract sections 3, 5, 6.1 and 7)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from serin_conformance.checks import COMMON_VERSION, check_common, draft_finding, report
-from serin_conformance.client import Target
+import pytest
+
+from serin_conformance.checks import (
+    COMMON_VERSION,
+    check_common,
+    check_device,
+    draft_finding,
+    report,
+)
+from serin_conformance.client import Answer, Target, request, run
 
 
 def test_common_document(common: Any, findings: list[str]) -> None:
@@ -33,4 +42,20 @@ def test_version_and_mode(
             )
         if target.txt.get("auth") != mode:
             findings.append(f"txt auth={target.txt.get('auth')} but the probe shows mode {mode}")
+    report(findings)
+
+
+def test_device_health(target: Target, common: Any, findings: list[str]) -> None:
+    """Section 6.1: the controller's health, where the host serves it. The
+    route is optional, and so is each of its members."""
+    del common  # read first: it skips a host this suite cannot read
+    answer: Answer = run(request(target, "GET", "/api/v1/device"))
+    if answer.status == 404:
+        pytest.skip("the host does not serve GET /api/v1/device, an optional route (6.1)")
+    if answer.status != 200:
+        findings.append(
+            f"GET /api/v1/device answered {answer.status}; 200, or 404 when it is not served (6.1)"
+        )
+    else:
+        findings += check_device(answer.body)
     report(findings)

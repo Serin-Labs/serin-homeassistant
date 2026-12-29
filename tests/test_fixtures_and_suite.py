@@ -16,6 +16,7 @@ import pytest
 from serin_conformance.checks import (
     check_capture,
     check_common,
+    check_device,
     check_n,
     check_replay_order,
     check_txt,
@@ -243,6 +244,28 @@ def test_fw_version_may_be_null_but_identity_may_not() -> None:
     assert any(f.startswith("common/name:") for f in findings)
 
 
+def test_health_is_optional_member_by_member() -> None:
+    """6.1: the hub's fixture carries every member; a document with none, or
+    with members this text does not name, conforms; a member of the wrong
+    type or an unknown word is a finding."""
+    health = load_fixture("hub")["health"]
+    assert set(health) == {"uptime_s", "reset_reason", "wifi"}
+    assert "health" not in load_fixture("single")
+    assert check_device(health) == []
+    assert check_device({}) == []
+    assert check_device({"wifi": {"rssi_dbm": None, "channel": 6}, "chip": {"cores": 2}}) == []
+    findings = check_device(
+        {"uptime_s": "86400", "reset_reason": "tired", "wifi": {"rssi_dbm": -58.5}}
+    )
+    assert len(findings) == 3
+    assert any(f.startswith("device/uptime_s:") for f in findings)
+    assert any(f.startswith("device/wifi/rssi_dbm:") for f in findings)
+    assert "device: reset_reason 'tired' is not a known word (6.1)" in findings
+    assert check_device({"uptime_s": -1}) != []
+    assert check_device({"wifi": {"rssi_dbm": 12}}) != []
+    assert check_device([]) != []
+
+
 def test_a_serin_host_without_common_is_named_plainly() -> None:
     """4.1: vendor=serin and no common key: the host does not serve the Common API."""
     _, _, txt = wire("hub")
@@ -274,7 +297,8 @@ def test_conformance_suite_passes_on_the_mock() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
-    assert "28 passed" in result.stdout
+    # The one-unit fixture serves no health route (6.1): skipped in each mode.
+    assert "30 passed, 2 skipped" in result.stdout
 
 
 def test_conformance_suite_lists_every_finding_of_a_host(monkeypatch: pytest.MonkeyPatch) -> None:
