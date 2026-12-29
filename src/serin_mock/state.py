@@ -228,6 +228,8 @@ class Controller:
         self.health: JSON | None = copy.deepcopy(fixture.get("health"))
         self.health_since = self.started
         self.health_unavailable = False
+        # The clock `uptime_s` counts on with; `hold_uptime()` stops it.
+        self.uptime_clock: Callable[[], float] = time.monotonic
 
         now = self.started
         self.units: dict[int, Unit] = {}
@@ -385,13 +387,22 @@ class Controller:
             return None
         doc = copy.deepcopy(self.health)
         if isinstance(doc.get("uptime_s"), int):
-            doc["uptime_s"] += int(time.monotonic() - self.health_since)
+            doc["uptime_s"] += int(self.uptime_clock() - self.health_since)
         return doc
 
     def set_health(self, health: JSON | None) -> None:
         """Another health document, as after a restart; None: not served."""
         self.health = copy.deepcopy(health)
-        self.health_since = time.monotonic()
+        self.health_since = self.uptime_clock()
+
+    def hold_uptime(self) -> None:
+        """Stop the clock `uptime_s` counts on with, for a test whose
+        assertions must not depend on how long it ran. `uptime_s` is then
+        the health document's own value, and it moves only when the test
+        lowers `health_since`: by 60 for a minute that passes. The clock is
+        held at zero, so that whole seconds stay exact in the arithmetic."""
+        self.uptime_clock = lambda: 0.0
+        self.health_since = 0.0
 
     def txt(self) -> dict[str, str]:
         record = {"txtvers": "1", "api": "1"}

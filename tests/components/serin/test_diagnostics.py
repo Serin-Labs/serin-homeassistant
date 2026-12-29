@@ -45,4 +45,4 @@ async def test_diagnostics_token_redacted(
     assert health["answer"]["reset_reason_word"] == "poweron"
     assert health["answer"]["wifi_rssi_dbm"] == -58
     assert health["answer"]["has_wifi_signal"] is True
-    assert 86400 <= health["answer"]["uptime_s"] <= 86460
+    assert health["answer"]["uptime_s"] == 86400
