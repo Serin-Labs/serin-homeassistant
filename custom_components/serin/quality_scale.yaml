@@ -12,7 +12,8 @@ rules:
     comment: >
       The controller's stream pushes every state (local_push). Only the
       controller's health, which the stream does not carry, is polled: once
-      a minute, and only while one of its sensors is enabled (contract 6.1).
+      at each setup, then once a minute, and then only while one of its
+      sensors is enabled (contract 6.1).
   brands: done
   common-modules: done
   config-flow: done

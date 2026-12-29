@@ -10,6 +10,7 @@ DEVICE = "/api/v1/device"
 
 
 async def test_hub_serves_its_health(hub: RunningMock, hub_token: str) -> None:
+    hub.controller.hold_uptime()
     http = Http(hub, hub_token)
     status, body, headers = await http.call("GET", DEVICE)
     await http.close()
@@ -44,13 +45,20 @@ async def test_uptime_counts_on_and_a_restart_starts_it_again(
     hub: RunningMock, hub_token: str
 ) -> None:
     http = Http(hub, hub_token)
-    hub.controller.health_since -= 90  # ninety seconds pass
+    # The test's own clock, so that no value depends on how long it ran.
+    ctrl = hub.controller
+    now = ctrl.health_since = 1000.0
+    ctrl.uptime_clock = lambda: now
+    now += 90.5  # ninety seconds pass, and a part of the next
     _, body, _ = await http.call("GET", DEVICE)
-    assert 86490 <= body["uptime_s"] <= 86492
+    assert body["uptime_s"] == 86490
     restarted = {"uptime_s": 4, "reset_reason": "sw", "wifi": {"rssi_dbm": None}}
     await http.hook("health", {"health": restarted})
     _, body, _ = await http.call("GET", DEVICE)
     assert body == restarted
+    now += 7.25
+    _, body, _ = await http.call("GET", DEVICE)
+    assert body["uptime_s"] == 11
     # A controller that sends only some members.
     await http.hook("health", {"health": {"reset_reason": "panic"}})
     _, body, _ = await http.call("GET", DEVICE)
@@ -72,3 +80,26 @@ async def test_health_unavailable_is_503_with_retry_after(hub: RunningMock, hub_
     status, _, _ = await http.call("GET", DEVICE)
     await http.close()
     assert status == 200
+
+
+async def test_a_held_uptime_moves_only_when_the_test_moves_it(
+    hub: RunningMock, hub_token: str
+) -> None:
+    """`hold_uptime()` takes the clock away: seconds that pass in the test
+    change no answer. A test moves the uptime with `health_since`."""
+    http = Http(hub, hub_token)
+    ctrl = hub.controller
+    now = ctrl.health_since = 1000.0
+    ctrl.uptime_clock = lambda: now
+    now += 3.5  # a slow start of the test
+    ctrl.hold_uptime()
+    now += 3600.5  # and a slow test: the held clock does not follow
+    _, body, _ = await http.call("GET", DEVICE)
+    assert body["uptime_s"] == 86400
+    ctrl.health_since -= 60
+    _, body, _ = await http.call("GET", DEVICE)
+    assert body["uptime_s"] == 86460
+    await http.hook("health", {"health": {"uptime_s": 4}})
+    _, body, _ = await http.call("GET", DEVICE)
+    await http.close()
+    assert body == {"uptime_s": 4}

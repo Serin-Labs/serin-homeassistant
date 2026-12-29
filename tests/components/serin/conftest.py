@@ -53,13 +53,17 @@ def found_controllers() -> Iterator[list[FoundController]]:
 @pytest.fixture
 async def make_mock(socket_enabled: None) -> AsyncIterator[MockFactory]:
     """Start mock controllers; each closes at the end of the test. Sockets
-    stay limited to 127.0.0.1 (pytest-socket's allowed hosts)."""
+    stay limited to 127.0.0.1 (pytest-socket's allowed hosts). Each mock's
+    uptime is held (``hold_uptime``)."""
     mocks: list[RunningMock] = []
 
     async def make(fixture: str = "hub", **kw: Any) -> RunningMock:
         kw.setdefault("heartbeat_s", 0.3)
         kw.setdefault("command_delay_s", 0.05)
         mock = await start_mock(fixture, **kw)
+        # The uptime is the fixture's and moves only when a test moves it:
+        # no assertion depends on how long a test ran.
+        mock.controller.hold_uptime()
         mocks.append(mock)
         return mock
 

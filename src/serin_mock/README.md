@@ -47,7 +47,10 @@ background thread for synchronous callers.
   none (the one-unit fixture) sends no `readings` member.
 - The controller's health (contract 6.1) from a fixture's `health` member
   on `GET /api/v1/device`, with `uptime_s` counting on; `404` for a fixture
-  with none (the one-unit fixture), `503 device-unavailable` on request.
+  with none (the one-unit fixture), `503 device-unavailable` on request. A
+  test in the mock's own process stops the count with
+  `controller.hold_uptime()`, so that what it asserts does not depend on
+  how long it ran.
 - The stream: replay in contract order, then changes, then a heartbeat every
   `heartbeat_s`; `n` from 1 with no gap; closes `1008`, `1013`, `4002`,
   `4003`.

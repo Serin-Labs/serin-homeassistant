@@ -20,9 +20,14 @@ HEARTBEAT_TIMEOUT_S: Final = 75.0
 OUTCOME_TIMEOUT_S: Final = 25.0
 #: The wait before the one retry of a ``409 command-busy`` (contract 10.6).
 BUSY_RETRY_S: Final = 5.0
-#: The kept time of the controller's last start is worked out again once it
-#: has moved this far from a new read's (contract 6.1).
+#: The kept time of the controller's last start is worked out again once a
+#: new read's is later by more than this plus ``START_DRIFT`` of the uptime
+#: (contract 6.1).
 START_TOLERANCE_S: Final = 60.0
+#: How far the controller's uptime counter and the client's clock may run
+#: apart, as a share of the uptime, before it counts as a new start: one
+#: part in a thousand, many times the error of a crystal (contract 6.1).
+START_DRIFT: Final = 0.001
 
 
 class AuthMode(StrEnum):

@@ -57,7 +57,7 @@ async with aiohttp.ClientSession() as session:
 | messages | `DeviceMessage`, `ZoneMessage`, `UnitMessage`, `ObsMessage` (`number`, `is_on`, `word`, `is_current`), `SeenMessage`, `CondMessage`, `BoundaryMessage`, `OutcomeMessage`, `UnknownMessage`; `parse_message()` |
 | `CommandResult` | `outcome`, `ns_reason`, `category`, `source` (`post`, `stream`, `readback`); `raise_for_outcome()` |
 | described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`, `role`, `name`, `presentation`, `poll_controlled`), `DescribedReading`, `ReadingKind`, `Quantity` and `READING_KEYS`, the named keys a client skips in the described lists (contract 7.7 rule 2) |
-| the controller's health | `ControllerHealth` (`uptime_s`, `reset_reason`, `reset_reason_word`, `has_wifi_signal`, `wifi_rssi_dbm`), `ResetReason`, `last_start()` and `START_TOLERANCE_S` (contract 6.1) |
+| the controller's health | `ControllerHealth` (`uptime_s`, `reset_reason`, `reset_reason_word`, `has_wifi_signal`, `wifi_rssi_dbm`), `ResetReason`, `last_start()`, `START_TOLERANCE_S` and `START_DRIFT` (contract 6.1) |
 | helpers | `decimal_text`, `parse_decimal`, `problem_slug`, `make_request_id`, `token_name_for`, `not_sent_category` |
 
 ### Exceptions
@@ -152,8 +152,13 @@ SerinError
   `reset_reason_word`. The library does not poll: the caller reads at most
   once a minute, and once when the stream attaches again, and only while
   the stream is attached. `last_start()` gives the time of the last start
-  and keeps the value from read to read, so it changes only at a new start
-  or when the client's clock was set.
+  and keeps the value from read to read, so it changes only at a new start:
+  a lower `uptime_s`, or a value later than the kept one by more than
+  `START_TOLERANCE_S` plus `START_DRIFT` of the uptime (since 0.4.1; 0.4.0
+  used a fixed minute, which the drift between the controller's counter and
+  the client's clock passed after some weeks with no start). A client clock
+  that was set back changes nothing; one set forward by more than the
+  allowance gives a new value.
 - **Availability.** Use `state.bus_down` (the `bus_down` issue), not
   `boundary.bus` (N1); a unit is available while its `reach` is
   `reachable`; issue entities follow only the controller's availability.

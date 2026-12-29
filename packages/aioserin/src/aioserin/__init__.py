@@ -16,6 +16,7 @@ from .client import SerinClient, make_request_id, problem_slug, token_name_for
 from .const import (
     COMMON_API_VERSION,
     READING_KEYS,
+    START_DRIFT,
     START_TOLERANCE_S,
     SUBPROTOCOL,
     TOKEN_SCOPES,
@@ -109,12 +110,13 @@ from .models import (
 )
 from .state import LiveState
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     "COMMON_API_VERSION",
     "DHCP_MATCHERS",
     "READING_KEYS",
+    "START_DRIFT",
     "START_TOLERANCE_S",
     "SUBPROTOCOL",
     "TOKEN_SCOPES",

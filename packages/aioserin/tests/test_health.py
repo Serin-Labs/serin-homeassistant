@@ -11,6 +11,7 @@ import pytest
 from aiohttp import web
 
 from aioserin import (
+    START_DRIFT,
     START_TOLERANCE_S,
     ControllerHealth,
     ResetReason,
@@ -29,6 +30,7 @@ from support import Server, client_for, hook
 async def test_health_of_a_controller_that_serves_it(
     hub: RunningMock, hub_client: SerinClient
 ) -> None:
+    hub.controller.hold_uptime()  # the fixture's uptime, however long this took
     health = await hub_client.get_health()
     assert health == ControllerHealth(
         uptime_s=86400, reset_reason_word="poweron", has_wifi_signal=True, wifi_rssi_dbm=-58
@@ -171,7 +173,7 @@ def test_a_lower_uptime_is_a_new_start() -> None:
 def test_a_far_value_is_worked_out_again() -> None:
     """A start between two reads far apart, with no lower uptime seen (or
     none known, as after the client itself started again), and a client
-    clock that was set."""
+    clock that was set forward."""
     first = last_start(NOON, 3600)
     next_day = NOON + timedelta(days=1)
     assert last_start(next_day, 7200, kept=first, kept_uptime_s=3600) == next_day - timedelta(
@@ -179,12 +181,66 @@ def test_a_far_value_is_worked_out_again() -> None:
     )
     assert last_start(next_day, 7200, kept=first) == next_day - timedelta(hours=2)
     set_clock = NOON + timedelta(hours=3)
-    assert last_start(set_clock, 3660, kept=first, kept_uptime_s=3600) != first
+    assert last_start(set_clock, 3660, kept=first, kept_uptime_s=3600) == first + timedelta(
+        hours=2, minutes=59
+    )
 
 
-def test_the_tolerance_is_a_minute() -> None:
+def test_the_allowance_is_a_minute_and_a_thousandth_of_the_uptime() -> None:
     first = last_start(NOON, 3600)
-    edge = timedelta(seconds=START_TOLERANCE_S)
+    edge = timedelta(seconds=START_TOLERANCE_S + START_DRIFT * 3600)
+    assert edge == timedelta(seconds=63.6)
     assert last_start(NOON + edge, 3600, kept=first, kept_uptime_s=3600) == first
     over = edge + timedelta(seconds=1)
     assert last_start(NOON + over, 3600, kept=first, kept_uptime_s=3600) == first + over
+    # After ten days of uptime the same step is within the allowance.
+    first = last_start(NOON, 864000)
+    assert last_start(NOON + over, 864000, kept=first, kept_uptime_s=864000) == first
+
+
+@pytest.mark.parametrize("rate", [50e-6, -50e-6, 500e-6, -500e-6])
+def test_a_counter_that_runs_fast_or_slow_is_not_a_new_start(rate: float) -> None:
+    """The controller's counter and the client's clock differ in rate, here
+    by 50 and by 500 parts in a million. Read once a minute for 120 days,
+    the two drift apart by 8 minutes and by 86: the value worked out first
+    stays through every read."""
+    first = last_start(NOON, 30)
+    kept, uptime = first, 30
+    for minute in range(1, 120 * 24 * 60 + 1):
+        elapsed = 60 * minute
+        new_uptime = 30 + int(elapsed * (1 + rate))
+        kept = last_start(
+            NOON + timedelta(seconds=elapsed), new_uptime, kept=kept, kept_uptime_s=uptime
+        )
+        uptime = new_uptime
+        if kept != first:
+            pytest.fail(f"moved after {elapsed / 86400:.1f} days by {kept - first}")
+    fresh = NOON + timedelta(seconds=elapsed) - timedelta(seconds=uptime)
+    assert abs((fresh - first).total_seconds()) > 8 * START_TOLERANCE_S
+
+
+def test_a_start_is_seen_after_any_drift() -> None:
+    """Forty days of a fast counter have moved the two values 173 s apart.
+    A start is a new value all the same: with the lower uptime, and with no
+    uptime known, as after the client itself started again."""
+    first = last_start(NOON, 3600)
+    day_40 = NOON + timedelta(days=40)
+    drifted = 3600 + 40 * 86400 + 173
+    assert last_start(day_40, drifted, kept=first, kept_uptime_s=drifted - 60) == first
+    after = day_40 + timedelta(minutes=5)
+    assert last_start(after, 90, kept=first, kept_uptime_s=drifted) == after - timedelta(seconds=90)
+    week = day_40 + timedelta(days=7)
+    assert last_start(week, 600000, kept=first) == week - timedelta(seconds=600000)
+
+
+def test_a_client_clock_set_back_is_not_a_start() -> None:
+    """A client that starts before its clock is set reads an old time, and
+    the right one later. A start only makes the value later, so the earlier
+    one is the clock's: the kept value stays through both reads, also with
+    no uptime known."""
+    first = last_start(NOON, 3600)
+    stale = NOON - timedelta(hours=6)
+    assert last_start(stale, 3900, kept=first) == first
+    assert last_start(stale + timedelta(minutes=1), 3960, kept=first, kept_uptime_s=3900) == first
+    right = NOON + timedelta(minutes=7)
+    assert last_start(right, 4020, kept=first, kept_uptime_s=3960) == first

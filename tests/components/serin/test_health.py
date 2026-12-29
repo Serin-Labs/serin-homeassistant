@@ -77,7 +77,8 @@ async def test_disabled_until_asked_for_and_then_nothing_is_read(
 ) -> None:
     """Three diagnostic sensors on the controller's device, disabled. Setup
     reads the health once; after it, with no sensor enabled, never: not at
-    the minute and not when the stream comes back."""
+    the minute and not when the stream comes back. Each later setup, here a
+    reload, reads it once more."""
     await setup_entry(hass, hub_entry, [Platform.SENSOR])
     controller = device_registry.async_get_device_by_identifier(
         (DOMAIN, HUB_ID), hub_entry.entry_id
@@ -102,6 +103,12 @@ async def test_disabled_until_asked_for_and_then_nothing_is_read(
     await wait_for(lambda: coordinator.last_update_success)
     await hass.async_block_till_done()
     assert reads(hub) == 1
+
+    assert await hass.config_entries.async_reload(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    assert reads(hub) == 2
+    await later(hass, 3)
+    assert reads(hub) == 2
 
 
 async def test_no_sensors_for_a_controller_without_the_route(
@@ -218,14 +225,42 @@ async def test_a_restart_moves_last_restart_and_its_reason(
     await read_at(hass, hub_entry, NOON + timedelta(minutes=1))
     assert state_of(hass, RESTART) == "2026-12-28T12:00:40+00:00"
     assert state_of(hass, REASON) == "panic"
-    # A second start 25 s after the first: inside the minute's tolerance, and
-    # told apart by the uptime, which is lower than in the read before.
+    # A second start 25 s after the first: inside the allowance, and told
+    # apart by the uptime, which is lower than in the read before.
     hub.controller.set_health({"uptime_s": 5, "reset_reason": "task_wdt"})
     await read_at(hass, hub_entry, NOON + timedelta(minutes=1, seconds=30))
     assert state_of(hass, RESTART) == "2026-12-28T12:01:25+00:00"
     assert state_of(hass, REASON) == "task_wdt"
     # This answer has no Wi-Fi member: the value is unknown, not the old one.
     assert state_of(hass, WIFI) == STATE_UNKNOWN
+
+
+@enabled
+@pytest.mark.parametrize("gain_s", [4, -4])
+async def test_last_restart_does_not_move_as_the_clocks_drift_apart(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry, gain_s: int
+) -> None:
+    """The controller's uptime counter gains or loses four seconds a day
+    against Home Assistant's clock. After forty days the two are 160 s
+    apart, and the state is the one written first, unchanged. A start after
+    that is a new state."""
+    with patch(UTCNOW, return_value=NOON):
+        await setup_entry(hass, hub_entry, [Platform.SENSOR])
+    first = hass.states.get(RESTART)
+    assert first is not None
+    for day in range(1, 41):
+        hub.controller.health_since -= 86400 + gain_s
+        await read_at(hass, hub_entry, NOON + timedelta(days=day))
+        now = hass.states.get(RESTART)
+        assert now is not None
+        assert now.state == first.state == "2026-12-27T12:00:00+00:00", f"day {day}"
+        assert now.last_changed == first.last_changed
+    answer = hub_entry.runtime_data.health.data
+    assert answer is not None
+    assert answer.uptime_s == 41 * 86400 + 40 * gain_s
+    hub.controller.set_health({"uptime_s": 20, "reset_reason": "sw"})
+    await read_at(hass, hub_entry, NOON + timedelta(days=40, minutes=1))
+    assert state_of(hass, RESTART) == "2027-02-06T12:00:40+00:00"
 
 
 @enabled
@@ -384,7 +419,7 @@ def stored(native_value: datetime | None) -> tuple[State, dict[str, Any]]:
 @pytest.mark.parametrize(
     ("kept", "expected"),
     [
-        # Within the minute of the value worked out anew: the kept one stays.
+        # Within the allowance of the value worked out anew: the kept one stays.
         (datetime(2026, 12, 27, 11, 59, 42, tzinfo=UTC), "2026-12-27T11:59:42+00:00"),
         # The controller started again while Home Assistant was not running.
         (datetime(2026, 12, 20, 8, 0, 0, tzinfo=UTC), "2026-12-27T12:00:00+00:00"),
@@ -403,3 +438,25 @@ async def test_last_restart_is_kept_over_a_restart_of_home_assistant(
     with patch(UTCNOW, return_value=NOON):
         await setup_entry(hass, hub_entry, [Platform.SENSOR])
     assert state_of(hass, RESTART) == expected
+
+
+@enabled
+async def test_a_clock_that_was_behind_is_not_a_restart(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """Home Assistant starts before its clock is set, six hours behind, and
+    the clock is right a minute later. The time kept from before the restart
+    stays through both reads: only a start makes it later."""
+    kept = datetime(2026, 12, 27, 12, 0, 0, tzinfo=UTC)
+    mock_restore_cache_with_extra_data(hass, [stored(kept)])
+    with patch(UTCNOW, return_value=NOON - timedelta(hours=6)):
+        await setup_entry(hass, hub_entry, [Platform.SENSOR])
+    first = hass.states.get(RESTART)
+    assert first is not None
+    assert first.state == kept.isoformat()
+    hub.controller.health_since -= 60
+    await read_at(hass, hub_entry, NOON + timedelta(minutes=1))
+    now = hass.states.get(RESTART)
+    assert now is not None
+    assert now.state == first.state
+    assert now.last_changed == first.last_changed

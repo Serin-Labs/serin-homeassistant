@@ -234,7 +234,9 @@ class SerinHealthSensor(SerinHealthEntity, SensorEntity):
 class SerinLastRestart(SerinHealthEntity, RestoreSensor):
     """When the controller last started: the time an answer arrived minus its
     uptime. Worked out once for each start and kept, also over a restart of
-    Home Assistant, so the state does not move at every read (contract 6.1)."""
+    Home Assistant, so the state changes only when the controller starts
+    again: not at every read, and not as the controller's uptime counter and
+    Home Assistant's clock drift apart (contract 6.1, ``last_start``)."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_translation_key = "last_restart"
