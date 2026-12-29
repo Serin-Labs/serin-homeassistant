@@ -260,6 +260,10 @@
       'title': '**REDACTED**',
       'unique_id': '**REDACTED**',
     }),
+    'health': dict({
+      'answer': None,
+      'read': True,
+    }),
     'issues': list([
     ]),
     'readings': dict({

@@ -1,8 +1,9 @@
 """The coordinator: one controller's stream, kept attached by aioserin, turned
 into Home Assistant updates.
 
-The stream pushes every change; nothing is polled. Each stream message wakes
-only the entities of the unit, zone or controller it is about.
+The stream pushes every change, and nothing it carries is polled. Each stream
+message wakes only the entities of the unit, zone or controller it is about.
+The controller's health is not on the stream; ``health.py`` reads it.
 """
 
 import asyncio
@@ -49,6 +50,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
+from .health import SerinHealthCoordinator
 from .polling import DetailedPolling
 from .readings import NAMED_KEYS, Described, current_reading, described_entities
 from .topology import Topology
@@ -117,6 +119,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self.polling = DetailedPolling(hass, entry)
         self.client = client
         self.controller = SerinController(client, expected_id=self.device_id)
+        #: The controller's health (contract 6.1), read apart from the stream.
+        self.health = SerinHealthCoordinator(hass, entry, self)
         #: The device registry id of the controller device; units link to it.
         self.controller_device: str | None = None
         self._subject_listeners: dict[str, list[CALLBACK_TYPE]] = {}
@@ -513,6 +517,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         if available == self.last_update_success:
             return False
         self.last_update_success = available
+        self.health.async_stream_changed(available)
         if available:
             LOGGER.info("The connection to %s is back", self.name)
         else:

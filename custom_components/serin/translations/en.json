@@ -303,6 +303,32 @@
       },
       "room_temperature": {
         "name": "Room temperature"
+      },
+      "last_restart": {
+        "name": "Last restart"
+      },
+      "restart_reason": {
+        "name": "Restart reason",
+        "state": {
+          "brownout": "Low supply voltage",
+          "cpu_lockup": "Processor stopped responding",
+          "deepsleep": "Wake from sleep",
+          "efuse": "Chip configuration fault",
+          "ext": "Reset button",
+          "int_wdt": "Interrupt watchdog",
+          "jtag": "JTAG reset",
+          "panic": "Software fault",
+          "poweron": "Power on",
+          "pwr_glitch": "Power supply fault",
+          "sdio": "SDIO reset",
+          "sw": "Software restart",
+          "task_wdt": "Task watchdog",
+          "usb": "USB reset",
+          "wdt": "Watchdog"
+        }
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
       }
     },
     "update": {
@@ -332,6 +358,9 @@
     },
     "controller_restarting": {
       "message": "The controller is restarting. Try again in a minute."
+    },
+    "health_unavailable": {
+      "message": "The controller could not report its Wi-Fi signal and its last restart."
     },
     "invalid_value": {
       "message": "The zone does not accept this value now."
