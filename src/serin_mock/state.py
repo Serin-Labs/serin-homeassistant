@@ -224,6 +224,10 @@ class Controller:
         # 7.7: the top-level descriptions; None: the member is not sent.
         described = fixture.get("readings")
         self.descriptions: list[JSON] | None = copy.deepcopy(described) if described else None
+        # 6.1: the controller's health; None: the route is not served.
+        self.health: JSON | None = copy.deepcopy(fixture.get("health"))
+        self.health_since = self.started
+        self.health_unavailable = False
 
         now = self.started
         self.units: dict[int, Unit] = {}
@@ -373,6 +377,21 @@ class Controller:
         if self.descriptions is not None:
             doc["readings"] = copy.deepcopy(self.descriptions)  # 7.7
         return doc
+
+    def health_doc(self) -> JSON | None:
+        """`GET /api/v1/device` (6.1), or None when the route is not served.
+        `uptime_s` counts on from the fixture's value."""
+        if self.health is None:
+            return None
+        doc = copy.deepcopy(self.health)
+        if isinstance(doc.get("uptime_s"), int):
+            doc["uptime_s"] += int(time.monotonic() - self.health_since)
+        return doc
+
+    def set_health(self, health: JSON | None) -> None:
+        """Another health document, as after a restart; None: not served."""
+        self.health = copy.deepcopy(health)
+        self.health_since = time.monotonic()
 
     def txt(self) -> dict[str, str]:
         record = {"txtvers": "1", "api": "1"}

@@ -45,7 +45,14 @@ from .exceptions import (
     SerinUnavailableError,
     SerinVersionError,
 )
-from .models import CommandResult, CommandValue, CommonDocument, MintedToken, ProbeResult
+from .models import (
+    CommandResult,
+    CommandValue,
+    CommonDocument,
+    ControllerHealth,
+    MintedToken,
+    ProbeResult,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -275,6 +282,23 @@ class SerinClient:
         if expected_id is not None and document.device.device_id != expected_id:
             raise SerinIdentityMismatchError(expected_id, document.device.device_id)
         return document
+
+    # ----- the controller's health (6.1) -------------------------------------
+
+    async def get_health(self) -> ControllerHealth | None:
+        """``GET /api/v1/device`` (6.1): the controller's health, an optional
+        route. ``None`` when the controller does not serve it (``404``).
+
+        The contract asks a client to read it at most once a minute, and
+        once when its stream attaches again, and only while its stream is
+        attached; the caller keeps to that. ``503`` raises
+        :class:`SerinUnavailableError`."""
+        answer = await self.request("GET", "/api/v1/device")
+        if answer.status == 404:
+            return None
+        if answer.status != 200:
+            self.raise_for(answer, "GET /api/v1/device")
+        return ControllerHealth.parse(answer.body)
 
     # ----- the token flow (5.2, 5.4) -----------------------------------------
 

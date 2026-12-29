@@ -351,6 +351,7 @@ API uses only these.
 | `POST` | `/api/v1/units/{addr}/commands` | `control` | 10.8 |
 | `GET` | `/api/v1/commands/{request_id}?unit=&kind=&value=` | `read` | 10.8 |
 | `POST` | `/api/v1/conditions/{def}/{subject}/clear` | `respond` | 11.3 |
+| `GET` | `/api/v1/device` | `read` | 6.1; optional |
 | `POST` | `/api/v1/auth/login` | none | 5.2 |
 | `POST` | `/api/v1/tokens` | session | 5.2 |
 | `POST` | `/api/v1/auth/logout` | session | 5.2 |
@@ -360,6 +361,71 @@ API uses only these.
 The last five exist only in mode `token`. A session holds every scope; on
 serin-multi `DELETE /api/v1/tokens/{name}` needs `admin`, which a token of
 this API does not hold.
+
+### 6.1 The controller's health: `GET /api/v1/device`
+
+**Settled here (S34).** This route is optional. A controller that does not
+serve it answers `404`, and a client then shows nothing of the controller's
+health. The route needs `read` scope and starts no bus work.
+
+The answer is not part of the static read: its values change while the
+controller runs, they change no `crev`, and the stream carries none of
+them. A client that shows them reads the route again from time to time,
+and only while its stream is attached. It SHOULD NOT read it more often
+than once a minute; one more read each time its stream attaches again is
+within this rule, and tells a client at once that the controller started
+again.
+
+```json
+{
+  "uptime_s": 86400,
+  "reset_reason": "poweron",
+  "wifi": {"rssi_dbm": -58}
+}
+```
+
+| Member | Type | | Meaning |
+|---|---|---|---|
+| `uptime_s` | integer | opt | the seconds since the controller started, counted by its own clock; it needs no time of day |
+| `reset_reason` | string | opt | why the controller last started: a word of the table below |
+| `wifi` | object | opt | the Wi-Fi connection. `rssi_dbm`: its signal in dBm, an integer; `null` while the controller has no connection or no sample of it |
+
+Every member is optional. A controller sends the members it has, and a
+client uses a member only when it is present: it makes nothing for a member
+the answer lacks, such as `wifi` on a controller with no Wi-Fi. A client
+reads the answer leniently, and a member of the wrong JSON type counts as
+absent. A controller MAY send other members, and serin-multi sends many (its
+chip, memory and processor activity); a client ignores them.
+
+| `reset_reason` | Meaning |
+|---|---|
+| `poweron` | power was applied |
+| `ext` | the reset pin or button |
+| `sw` | the firmware restarted the controller: an update, a setting that needs a restart, or a restart the owner asked for |
+| `panic` | a software fault |
+| `int_wdt`, `task_wdt`, `wdt` | a watchdog: the interrupt watchdog, the task watchdog, or another |
+| `brownout` | the supply voltage fell too low |
+| `pwr_glitch` | a fault of the supply was detected |
+| `cpu_lockup` | the processor stopped responding |
+| `deepsleep` | a wake from sleep |
+| `sdio`, `usb`, `jtag` | a reset over that interface |
+| `efuse` | a fault of the chip's stored configuration |
+| `unknown` | the controller cannot tell |
+
+A client treats a word it does not know as `unknown` (section 2).
+
+**The time of the last start.** A client that shows when the controller
+last started takes the time the answer arrived minus `uptime_s`. It works
+this out once for each start and keeps the value: worked out again on every
+read, it would move by a second or two each time. It works it out again
+when `uptime_s` is lower than in the read before, which is a new start, or
+when the kept value has moved more than a minute from the new one, which is
+a client clock that was set.
+
+**Refusals.** `404` in any form means the controller does not serve the
+route. `503` means it cannot answer now; serin-multi's slug is
+`device-unavailable`, with `Retry-After`. After a `503`, or with no answer,
+a client shows no value until a later read succeeds.
 
 ## 7. The static read: `GET /api/v1/common`
 
@@ -1468,7 +1534,8 @@ into the design; the others stand as written here unless an owner ruling
 (Appendix C) changed them. S11 and S12 were rewritten after rulings R2 and
 R3; S29 and S30 were added then. S10 and S12 were rewritten, and S31 and
 S32 added, when the design made the static read a static view
-(2026-12-19). S33 was added on 2026-12-20 with owner ruling R9.
+(2026-12-19). S33 was added on 2026-12-20 with owner ruling R9. S34 was
+added on 2026-12-28.
 
 | # | Section | Point |
 |---|---|---|
@@ -1505,6 +1572,7 @@ S32 added, when the design made the static read a static view
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
 | S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled` and optional `name`, `presentation`, `role`, `poll_controlled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
+| S34 | 6.1 | The controller's health (2026-12-28): an optional route `GET /api/v1/device`, `read` scope, version stays 1; `404` means not served; optional members `uptime_s`, `reset_reason` and `wifi.rssi_dbm`, each used only when present; a client reads it at most once a minute, and once when its stream attaches again, and only while its stream is attached; the time of the last start is worked out once for each start |
 
 ## Appendix B: problem types
 
@@ -1538,6 +1606,7 @@ matches on the slug alone.
 | `no-such-request` | 404 | `GET` command, either read-back |
 | `no-such-condition` | 404 | clear |
 | `verb-not-legal`, `wrong-state` | 409 | clear |
+| `device-unavailable` | 503 | `GET /api/v1/device` on serin-multi, with `Retry-After` (6.1) |
 
 A `400` for a malformed request may be `about:blank`. A `401` from any
 route carries `WWW-Authenticate: Bearer` and its body is not read.
