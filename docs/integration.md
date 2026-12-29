@@ -5,9 +5,9 @@ controller on your local network. You can see and control each zone of
 your heat pump system, see the readings of each indoor and outdoor unit,
 and get a notification when a unit has a problem.
 
-The integration speaks to the controller through the Serin Common API.
-It does not use the cloud. The controller sends each change to Home
-Assistant when it occurs, so Home Assistant does not poll it.
+The integration uses the Serin Common API on your local network.
+The controller sends changes to unit and zone readings as they happen.
+Home Assistant reads [controller health](#the-controllers-health) separately.
 
 ## Supported devices
 
@@ -19,8 +19,13 @@ Assistant when it occurs, so Home Assistant does not poll it.
 
 ## Installation
 
-1. Install the integration through the Home Assistant Marketplace (HACS),
-   or copy `custom_components/serin` from the [latest release](https://github.com/Serin-Labs/serin-homeassistant/releases/latest)
+1. In HACS, search for **Serin** and download the integration. If it
+   does not appear, open the HACS menu, choose **Custom repositories**,
+   enter `https://github.com/Serin-Labs/serin-homeassistant` and select
+   **Integration**. Add the repository, then search again.
+   See the [HACS instructions](https://www.hacs.xyz/docs/faq/custom_repositories/).
+   For a manual install, copy `custom_components/serin` from the
+   [latest release](https://github.com/Serin-Labs/serin-homeassistant/releases/latest)
    into the `custom_components` folder of your Home Assistant configuration.
 2. Restart Home Assistant. Home Assistant can discover controllers only
    after this restart.
@@ -289,20 +294,21 @@ results. A reconnection alone produces no event.
 
 ## Data updates
 
-The controller sends each change to Home Assistant through one connection
-that stays open. A change in the controller shows in Home Assistant in
-less than one second. If the connection stops, the entities become
-unavailable, and Home Assistant connects again by itself: first after
-1 second, then after longer times, to a maximum of 60 seconds.
+The controller sends changes to unit and zone readings through one
+connection that stays open. If the connection drops, the entities become
+unavailable and Home Assistant reconnects automatically. During setup,
+Home Assistant waits for the current connection to finish sending readings
+and for the matching controller configuration. A restart can also delay
+individual readings until the controller hears from the equipment.
 
 A unit that the controller cannot reach makes its entities unavailable.
 Its **Unit unreachable** problem entity stays available and shows the
 problem.
 
-The controller does not send its own health through that connection. Home
-Assistant reads **Wi-Fi signal**, **Last restart** and **Restart reason**
-once a minute, and when the connection comes back after it stopped. It
-reads them only while at least one of the three sensors is enabled.
+Home Assistant checks once during setup for **Wi-Fi signal**, **Last
+restart** and **Restart reason**. When at least one of these sensors is
+enabled, Home Assistant reads the controller's health once a minute while
+connected and again when the connection returns.
 
 ## Examples and use cases
 
