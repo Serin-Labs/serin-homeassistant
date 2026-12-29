@@ -86,10 +86,23 @@ def expand(raw: JSON) -> JSON:
             # 7.7: every key on a unit is described at the top.
             raise FixtureError(f"unit {unit['addr']} lists undescribed keys {sorted(missing)}")
     addrs = {u["addr"] for u in units}
+    definitions = data.get("controller_issue_defs", ["bus_down"])
+    if (
+        not isinstance(definitions, list)
+        or not all(isinstance(d, str) and d for d in definitions)
+        or "bus_down" not in definitions
+        or len(set(definitions)) != len(definitions)
+        or {"unit_unreachable", "unit_fault_recorded"}.intersection(definitions)
+    ):
+        raise FixtureError("invalid controller_issue_defs")
     for issue in data.get("issues", []):
+        if issue["def"] in definitions:
+            if issue["subject"] != 0 or "subject_kind" in issue:
+                raise FixtureError("controller issues require subject zero without subject_kind")
+            continue
         if issue.get("subject_kind") == "equipment_id":
             continue  # A recorded fault may still name departed equipment (S28).
-        if issue["def"] != "bus_down" and issue["subject"] not in addrs:
+        if issue["subject"] not in addrs:
             raise FixtureError(f"issue {issue['def']} names subject {issue['subject']}, no addr")
     for unit in units:
         zid = unit.get("zone_id")

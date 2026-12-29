@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .const import IssueDef, Reach
+from .const import CONTROLLER_ISSUES, IssueDef, Reach
 from .models import (
     CommonDocument,
     CondMessage,
@@ -67,6 +67,12 @@ class LiveState:
             case ZoneMessage():
                 self.zones[message.id] = message
             case CondMessage():
+                # A controller issue cannot name a unit (11.1). Ignore a
+                # misaddressed clear before it can overwrite a valid occurrence.
+                if message.def_ in CONTROLLER_ISSUES and (
+                    message.subject != 0 or message.subject_kind is not None
+                ):
+                    return False
                 self.issues[(message.def_, message.subject)] = message
             case DeviceMessage():
                 self.device = message
