@@ -119,6 +119,7 @@ class MockServer:
         r.add_post("/api/v1/units/{addr}/commands", self.post_unit_command)
         r.add_get("/api/v1/commands/{request_id}", self.get_unit_command)
         r.add_post("/api/v1/conditions/{def}/{subject}/clear", self.clear_issue)
+        r.add_get("/api/v1/device", self.get_device)
         if self.mode == "token":
             r.add_post("/api/v1/auth/login", self.login)
             r.add_post("/api/v1/tokens", self.mint_token)
@@ -215,6 +216,24 @@ class MockServer:
         if isinstance(who, web.Response):
             return who
         return ok(self.controller.common())
+
+    async def get_device(self, request: web.Request) -> web.Response:
+        """6.1: the controller's health, an optional route. A fixture with
+        no `health` member answers 404, as a controller without the route."""
+        who = self.require(request, "read")
+        if isinstance(who, web.Response):
+            return who
+        document = self.controller.health_doc()
+        if document is None:
+            return await self.not_found(request)
+        if self.controller.health_unavailable:
+            return problem(
+                503,
+                "device-unavailable",
+                "The controller's health is not available now",
+                headers={"Retry-After": "5"},
+            )
+        return ok(document)
 
     async def read_body(self, request: web.Request, members: tuple[str, ...]) -> JSON | None:
         """Exactly these members, each a string; None otherwise."""
@@ -732,6 +751,16 @@ def hook_fault(mock: MockServer, body: JSON) -> JSON | None:
     return None
 
 
+def hook_health(mock: MockServer, body: JSON) -> JSON | None:
+    """Another health document (6.1), as after a restart; `null` stops the
+    route. `unavailable` makes it answer 503 until set false."""
+    if "health" in body:
+        mock.controller.set_health(body["health"])
+    if "unavailable" in body:
+        mock.controller.health_unavailable = bool(body["unavailable"])
+    return None
+
+
 HOOKS: dict[str, Callable[[MockServer, JSON], JSON | None]] = {
     "reach": hook_reach,
     "bus": hook_bus,
@@ -749,6 +778,7 @@ HOOKS: dict[str, Callable[[MockServer, JSON], JSON | None]] = {
     "stream/drop-refused": hook_drop_refused,
     "generation/roll": hook_roll,
     "fault": hook_fault,
+    "health": hook_health,
 }
 
 

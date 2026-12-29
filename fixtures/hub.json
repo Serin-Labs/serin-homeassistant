@@ -12,6 +12,7 @@
     "update": {"state": "available", "available_version": "1.5.0"}
   },
   "name": "Example House",
+  "health": {"uptime_s": 86400, "reset_reason": "poweron", "wifi": {"rssi_dbm": -58}},
   "bus": "up",
   "constraint_sets": {
     "heat-pump": [
