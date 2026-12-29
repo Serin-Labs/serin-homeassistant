@@ -194,11 +194,11 @@
           "swing_mode": {
             "state": {
               "auto": "Auto",
-              "pos1": "Position 1 (highest)",
-              "pos2": "Position 2",
-              "pos3": "Position 3",
-              "pos4": "Position 4",
-              "pos5": "Position 5 (lowest)",
+              "pos1": "Ceiling",
+              "pos2": "High",
+              "pos3": "Middle",
+              "pos4": "Low",
+              "pos5": "Floor",
               "swing": "Swing"
             }
           }
