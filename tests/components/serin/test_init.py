@@ -1,35 +1,59 @@
 """Tests of setup, unload, removal and the stream's life."""
 
 import asyncio
+import time
 from unittest.mock import patch
 
 import pytest
+from aioserin import Event as StreamEvent
 from aioserin import (
-    Event,
     EventType,
     SerinAuthenticationError,
+    SerinClient,
     SerinConnectionError,
     SerinError,
     SerinIdentityMismatchError,
     SerinVersionError,
 )
 from custom_components.serin import async_remove_config_entry_device
-from custom_components.serin.const import DOMAIN
+from custom_components.serin.const import DOMAIN, STREAM_LOSS_GRACE
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
+from homeassistant.components.climate import SERVICE_SET_TEMPERATURE
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import CONF_HOST, CONF_PORT, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_TEMPERATURE,
+    CONF_HOST,
+    CONF_PORT,
+    STATE_UNAVAILABLE,
+    Platform,
+)
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from pytest_homeassistant.common import MockConfigEntry
 
 from serin_mock import RunningMock
 from serin_mock.fixtures import load_fixture
 from serin_mock.state import Unit, Zone
 
-from .conftest import HUB_ID, MockFactory, mock_hook, setup_entry, wait_for
+from .conftest import (
+    HUB_ID,
+    MockFactory,
+    drop_stream,
+    mock_hook,
+    pass_grace,
+    setup_entry,
+    wait_for,
+)
 
 CLIENT = "custom_components.serin.coordinator.SerinClient"
+KITCHEN = "climate.kitchen"
+LOST = "The connection to Example House is lost"
+BACK = "The connection to Example House is back"
 
 
 async def test_setup_and_unload(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
@@ -203,47 +227,194 @@ async def test_remove_config_entry_device(
     assert await async_remove_config_entry_device(hass, hub_entry, other)
 
 
-async def test_stream_lost_and_back(
+def track_states(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Every state ``entity_id`` takes from now on."""
+    seen: list[str] = []
+
+    @callback
+    def changed(event: Event[EventStateChangedData]) -> None:
+        state = event.data["new_state"]
+        seen.append(state.state if state is not None else "removed")
+
+    async_track_state_change_event(hass, entity_id, changed)
+    return seen
+
+
+def lost(error: str = "gone") -> StreamEvent:
+    return StreamEvent(EventType.DISCONNECTED, error=SerinConnectionError(error))
+
+
+async def test_stream_back_inside_the_grace(
     hass: HomeAssistant,
     hub: RunningMock,
     hub_entry: MockConfigEntry,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Entities follow the stream; each change is logged once at info."""
+    """A stream that attaches again inside the grace never shows: no entity
+    turns unavailable, nothing is logged, and no timer is left."""
     await setup_entry(hass, hub_entry)
-    entity_id = "climate.kitchen"
-    assert hass.states.get(entity_id).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
     coordinator = hub_entry.runtime_data
+    seen = track_states(hass, KITCHEN)
 
-    await mock_hook(hub, "stream/drop")
-    await wait_for(lambda: "is lost" in caplog.text)
-    await wait_for(lambda: coordinator.last_update_success)
+    await drop_stream(hub, hub_entry)
+    await wait_for(lambda: coordinator.controller.available)
     await hass.async_block_till_done()
-    assert "The connection to Example House is lost" in caplog.text
-    assert caplog.text.count("The connection to Example House is lost") == 1
-    assert "The connection to Example House is back" in caplog.text
-    assert hass.states.get(entity_id).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+    assert not coordinator.stream_held
+    await pass_grace(hass)
+    assert STATE_UNAVAILABLE not in seen
+    assert hass.states.get(KITCHEN).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+    assert coordinator.last_update_success
+    assert LOST not in caplog.text
+    assert BACK not in caplog.text
 
 
-async def test_stream_down_makes_entities_unavailable(
-    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+async def test_stream_lost_for_longer_than_the_grace(
+    hass: HomeAssistant, hub_entry: MockConfigEntry, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """With no attach inside the grace the entities turn unavailable when it
+    ends. The loss is logged once at info, and the return once."""
     await setup_entry(hass, hub_entry)
     coordinator = hub_entry.runtime_data
-    coordinator._on_event(Event(EventType.DISCONNECTED, error=SerinConnectionError("gone")))
-    await hass.async_block_till_done()
-    assert hass.states.get("climate.kitchen").state == STATE_UNAVAILABLE  # type: ignore[union-attr]
-    # The same news again changes nothing.
-    coordinator._on_event(Event(EventType.DISCONNECTED, error=SerinConnectionError("gone")))
-    coordinator._on_event(Event(EventType.CONNECTED))
-    coordinator._on_event(Event(EventType.SYNCED))
-    await hass.async_block_till_done()
-    assert hass.states.get("climate.kitchen").state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+    seen = track_states(hass, KITCHEN)
 
+    coordinator._on_event(lost())
+    await pass_grace(hass, STREAM_LOSS_GRACE - 1)
+    assert coordinator.stream_held
+    assert seen == []
+    assert LOST not in caplog.text
+    # A manual refresh inside the grace gives the data last held.
+    with patch.object(type(coordinator.controller), "available", False):
+        await coordinator.async_refresh()
+    assert coordinator.last_update_success
+
+    await pass_grace(hass)
+    assert not coordinator.stream_held
+    assert seen == [STATE_UNAVAILABLE]
+    assert caplog.text.count(f"{LOST}: gone") == 1
+    # The same news again changes nothing, and starts no grace.
+    coordinator._on_event(lost())
+    assert not coordinator.stream_held
     # A manual refresh while the stream is down fails plainly.
     with patch.object(type(coordinator.controller), "available", False):
         await coordinator.async_refresh()
     assert not coordinator.last_update_success
+
+    coordinator._on_event(StreamEvent(EventType.CONNECTED))
+    coordinator._on_event(StreamEvent(EventType.SYNCED))
+    await hass.async_block_till_done()
+    assert hass.states.get(KITCHEN).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+    assert caplog.text.count(LOST) == 1
+    assert caplog.text.count(BACK) == 1
+
+
+async def test_second_loss_does_not_extend_the_grace(
+    hass: HomeAssistant, hub_entry: MockConfigEntry, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The grace counts from the first loss: an attach that fails inside it
+    starts no new timer, so a controller that never syncs is unavailable
+    after the one grace."""
+    await setup_entry(hass, hub_entry)
+    coordinator = hub_entry.runtime_data
+    with patch(
+        "custom_components.serin.coordinator.async_call_later", wraps=async_call_later
+    ) as timer:
+        coordinator._on_event(lost("first"))
+        await pass_grace(hass, STREAM_LOSS_GRACE - 1)
+        coordinator._on_event(StreamEvent(EventType.CONNECTED))
+        coordinator._on_event(lost("second"))
+        coordinator._on_event(lost("third"))
+    assert timer.call_count == 1
+    assert timer.call_args.args[1] == STREAM_LOSS_GRACE == 10.0
+    assert hass.states.get(KITCHEN).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+
+    await pass_grace(hass)
+    assert hass.states.get(KITCHEN).state == STATE_UNAVAILABLE  # type: ignore[union-attr]
+    assert caplog.text.count(LOST) == 1
+    assert f"{LOST}: first" in caplog.text
+
+
+async def test_fatal_stop_has_no_grace(
+    hass: HomeAssistant, hub_entry: MockConfigEntry, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A stream that stops for good is unavailable at once, also when its
+    loss had started a grace. The grace's timer is gone."""
+    await setup_entry(hass, hub_entry)
+    coordinator = hub_entry.runtime_data
+    error = SerinVersionError(0, 1)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        # The library reports the loss, then the stop (controller.run).
+        coordinator._on_event(StreamEvent(EventType.DISCONNECTED, error=error))
+        assert coordinator.stream_held
+        coordinator._on_event(StreamEvent(EventType.STOPPED, error=error))
+        await hass.async_block_till_done()
+        assert not coordinator.stream_held
+        assert hass.states.get(KITCHEN).state == STATE_UNAVAILABLE  # type: ignore[union-attr]
+        assert caplog.text.count(LOST) == 1
+        await pass_grace(hass)
+    assert caplog.text.count(LOST) == 1
+    reload.assert_called_once_with(hub_entry.entry_id)
+
+
+async def test_unload_cancels_the_grace(
+    hass: HomeAssistant, hub_entry: MockConfigEntry, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing fires after the entry is unloaded."""
+    await setup_entry(hass, hub_entry)
+    coordinator = hub_entry.runtime_data
+    coordinator._on_event(lost())
+    assert coordinator.stream_held
+
+    assert await hass.config_entries.async_unload(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    assert not coordinator.stream_held
+    with patch.object(coordinator, "async_update_listeners") as update:
+        await pass_grace(hass)
+    update.assert_not_called()
+    assert LOST not in caplog.text
+
+
+async def test_command_inside_the_grace(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """A command sent while the stream is lost is sent at once over HTTP and
+    reports what the controller did. An outcome the controller sent while no
+    stream was attached is read by its id when the wait for it ends (10.6,
+    10.7): the call takes that long and then reports the truth. With no
+    answer from the controller the call fails; it never reports success."""
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    coordinator = hub_entry.runtime_data
+    controller = coordinator.controller
+    controller.backoff_min = 0.3
+    controller.outcome_timeout = 1.0
+    data = {ATTR_ENTITY_ID: KITCHEN, ATTR_TEMPERATURE: 22.5}
+
+    await drop_stream(hub, hub_entry)
+    assert coordinator.stream_held
+    assert hass.states.get(KITCHEN).state != STATE_UNAVAILABLE  # type: ignore[union-attr]
+    started = time.monotonic()
+    with patch.object(
+        SerinClient, "get_zone_command", autospec=True, side_effect=SerinClient.get_zone_command
+    ) as readback:
+        await hass.services.async_call(CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, data, blocking=True)
+    assert hub.controller.units[4].obs["target_temp"].value == "22.5"
+    assert readback.call_count == 1
+    assert time.monotonic() - started >= controller.outcome_timeout
+    await wait_for(lambda: controller.available)
+    await hass.async_block_till_done()
+    assert hass.states.get(KITCHEN).attributes[ATTR_TEMPERATURE] == 22.5  # type: ignore[union-attr]
+
+    # The controller itself is gone: the command fails, and plainly.
+    coordinator._on_event(lost())
+    assert coordinator.stream_held
+    with (
+        patch.object(SerinClient, "post_zone_command", side_effect=SerinConnectionError("gone")),
+        pytest.raises(HomeAssistantError) as caught,
+    ):
+        await hass.services.async_call(
+            CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, {**data, ATTR_TEMPERATURE: 23}, blocking=True
+        )
+    assert caught.value.translation_key == "cannot_connect"
+    assert hub.controller.units[4].obs["target_temp"].value == "22.5"
 
 
 async def test_token_revoked_while_running(
@@ -264,8 +435,8 @@ async def test_fatal_stop_reloads(hass: HomeAssistant, hub_entry: MockConfigEntr
     await setup_entry(hass, hub_entry)
     coordinator = hub_entry.runtime_data
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
-        coordinator._on_event(Event(EventType.STOPPED, error=SerinVersionError(0, 1)))
-        coordinator._on_event(Event(EventType.STOPPED))
+        coordinator._on_event(StreamEvent(EventType.STOPPED, error=SerinVersionError(0, 1)))
+        coordinator._on_event(StreamEvent(EventType.STOPPED))
     reload.assert_called_once_with(hub_entry.entry_id)
 
 

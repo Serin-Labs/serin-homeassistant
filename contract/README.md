@@ -18,6 +18,6 @@ without a gap, and so on) are in the text and in
 text wins.
 
 Points the text settles that were open in the design are listed in its
-Appendix A, numbered S1 to S34. The owner's rulings of 2026-12-19 and
+Appendix A, numbered S1 to S35. The owner's rulings of 2026-12-19 and
 2026-12-20 are in Appendix C (R1 to R9), and the questions not ruled yet in
 Appendix D.

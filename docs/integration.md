@@ -303,8 +303,10 @@ results. A reconnection alone produces no event.
 ## Data updates
 
 The controller sends changes to unit and zone readings through one
-connection that stays open. If the connection drops, the entities become
-unavailable and Home Assistant reconnects automatically. During setup,
+connection that stays open. If the connection drops, Home Assistant
+reconnects automatically. The entities keep their last state for up to
+10 seconds while it does so. If the connection is not back by then, the
+entities become unavailable until it is. During setup,
 Home Assistant waits for the current connection to finish sending readings
 and for the matching controller configuration. A restart can also delay
 individual readings until the controller hears from the equipment.

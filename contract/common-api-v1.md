@@ -1217,9 +1217,15 @@ controller together do not return together. An attach that reaches
 `replay_end` sets the wait back to 1 second.
 
 **State while detached.** The client treats every entity of the controller
-as unavailable from the end of the stream to the next `replay_end`, and the
-replay then replaces everything it held (9.4): a reading the replay does
-not carry is gone. A command that is running when the stream ends reads
+as unavailable from the end of the stream to the next `replay_end`. A
+client that attaches again MAY keep showing the state it last held for at
+most 10 seconds from the end of the stream, so that a short loss does not
+show. The 10 seconds count from the first loss: an attempt that fails does
+not start them again. When they end with no `replay_end`, the client MUST
+treat every entity as unavailable until the next `replay_end`. A client
+that stops (the first three rows of the table) does so at once. **Settled
+here (S35).** The replay then replaces everything the client held (9.4): a
+reading the replay does not carry is gone. A command that is running when the stream ends reads
 its outcome by id (10.7, 10.8) and, while its 25 seconds last (10.6),
 waits for the next `replay_end` for the outcome.
 
@@ -1550,7 +1556,8 @@ S32 added, when the design made the static read a static view
 (2026-12-19). S33 was added on 2026-12-20 with owner ruling R9. S34 was
 added on 2026-12-28; its rule for the time of the last start was rewritten
 on 2026-12-29, when a fixed allowance of a minute was found to be passed by
-the drift between the controller's counter and the client's clock.
+the drift between the controller's counter and the client's clock. S35 was
+added on 2026-12-29 with the owner's approval.
 
 | # | Section | Point |
 |---|---|---|
@@ -1588,6 +1595,7 @@ the drift between the controller's counter and the client's clock.
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
 | S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled` and optional `name`, `presentation`, `role`, `poll_controlled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
 | S34 | 6.1 | The controller's health (2026-12-28): an optional route `GET /api/v1/device`, `read` scope, version stays 1; `404` means not served; optional members `uptime_s`, `reset_reason` and `wifi.rssi_dbm`, each used only when present; a client reads it at most once a minute, and once when its stream attaches again, and only while its stream is attached; the time of the last start is worked out once for each start: again only when `uptime_s` is lower than in the read before, or the new value is later than the kept one by more than a minute plus one thousandth of `uptime_s` |
+| S35 | 9.10 | State while detached (2026-12-29): a client that attaches again may keep showing the state it last held for at most 10 seconds from the first loss of the stream; after them, with no `replay_end`, every entity is unavailable until the next `replay_end`; a client that stops shows unavailable at once. A rule for clients only: a controller serves nothing new, and the version stays 1 |
 
 ## Appendix B: problem types
 

@@ -31,7 +31,7 @@ from pytest_homeassistant.common import (
 
 from serin_mock import RunningMock
 
-from .conftest import HUB_ID, mock_hook, setup_entry, wait_for
+from .conftest import HUB_ID, drop_stream, mock_hook, pass_grace, setup_entry, wait_for
 
 WIFI = "sensor.example_house_wi_fi_signal"
 RESTART = "sensor.example_house_last_restart"
@@ -98,9 +98,8 @@ async def test_disabled_until_asked_for_and_then_nothing_is_read(
 
     await later(hass, 3)
     coordinator = hub_entry.runtime_data
-    await mock_hook(hub, "stream/drop")
-    await wait_for(lambda: "is lost" in caplog.text)
-    await wait_for(lambda: coordinator.last_update_success)
+    await drop_stream(hub, hub_entry)
+    await wait_for(lambda: coordinator.controller.available)
     await hass.async_block_till_done()
     assert reads(hub) == 1
 
@@ -292,13 +291,13 @@ async def test_every_reason_word(
 async def test_follows_the_stream_at_once(
     hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
 ) -> None:
-    """A lost stream makes the health sensors unavailable with the others,
-    and no health is read while it is lost. A stream that is back is read at
-    once, with no wait for the minute."""
+    """A stream lost for longer than its grace makes the health sensors
+    unavailable with the others, and no health is read while it is lost. A
+    stream that is back is read at once, with no wait for the minute."""
     await setup_entry(hass, hub_entry, [Platform.SENSOR])
     coordinator = hub_entry.runtime_data
     coordinator._on_event(Event(EventType.DISCONNECTED, error=SerinConnectionError("gone")))
-    await hass.async_block_till_done()
+    await pass_grace(hass)
     assert {state_of(hass, e) for e in HEALTH} == {STATE_UNAVAILABLE}
     asked = reads(hub)
     with patch.object(type(coordinator.controller), "available", False):
@@ -310,6 +309,32 @@ async def test_follows_the_stream_at_once(
     coordinator._on_event(Event(EventType.SYNCED))
     await wait_for(lambda: state_of(hass, REASON) == "sw")
     assert state_of(hass, WIFI) == "-60"
+    assert reads(hub) == asked + 1
+
+
+@enabled
+async def test_keeps_the_last_answer_inside_the_grace(
+    hass: HomeAssistant, hub: RunningMock, hub_entry: MockConfigEntry
+) -> None:
+    """Inside a lost stream's grace the health sensors keep their state and
+    no health is read, also when the minute's read falls due. A stream that
+    is back inside the grace is read at once."""
+    await setup_entry(hass, hub_entry, [Platform.SENSOR])
+    coordinator = hub_entry.runtime_data
+    before = {e: state_of(hass, e) for e in HEALTH}
+    assert STATE_UNAVAILABLE not in before.values()
+    asked = reads(hub)
+    coordinator._on_event(Event(EventType.DISCONNECTED, error=SerinConnectionError("gone")))
+    with patch.object(type(coordinator.controller), "available", False):
+        await coordinator.health.async_refresh()
+    await hass.async_block_till_done()
+    assert reads(hub) == asked
+    assert coordinator.health.last_update_success
+    assert {e: state_of(hass, e) for e in HEALTH} == before
+
+    hub.controller.set_health({"uptime_s": 2, "reset_reason": "sw", "wifi": {"rssi_dbm": -60}})
+    coordinator._on_event(Event(EventType.SYNCED))
+    await wait_for(lambda: state_of(hass, REASON) == "sw")
     assert reads(hub) == asked + 1
 
 

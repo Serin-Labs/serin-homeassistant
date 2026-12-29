@@ -50,6 +50,10 @@ class SerinHealthCoordinator(DataUpdateCoordinator[ControllerHealth | None]):
 
     @override
     async def _async_update_data(self) -> ControllerHealth | None:
+        if self._stream.stream_held and self.last_update_success:
+            # Inside a lost stream's grace the last answer stays, as the
+            # other entities' state does (9.10); nothing is read (6.1).
+            return self.data
         if not self._stream.controller.available:
             # 6.1: only while the stream is attached. The stream also checks
             # who answers at this address, so the token goes nowhere else.
@@ -85,9 +89,11 @@ class SerinHealthCoordinator(DataUpdateCoordinator[ControllerHealth | None]):
 
     @callback
     def async_stream_changed(self, attached: bool) -> None:
-        """Follow the stream at once, not at the next read. A lost stream
-        makes the health entities unavailable with all the others. A stream
-        that is back is read now: a controller that restarted says so."""
+        """Follow the stream at once, not at the next read. A stream lost
+        for longer than its grace, or stopped, makes the health entities
+        unavailable with all the others. A stream that is back is read now,
+        also when it came back inside the grace: a controller that restarted
+        says so."""
         if not self._shown:
             return
         if attached:
