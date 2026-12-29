@@ -4,7 +4,7 @@ A native Home Assistant integration for Serin heat pump controllers, and the
 contract it talks to them through.
 
 For a normal installation, use the [latest release](https://github.com/Serin-Labs/serin-homeassistant/releases/latest).
-The integration in this checkout requires `aioserin` 0.3.0. Until that
+The integration in this checkout requires `aioserin` 0.4.0. Until that
 version is on PyPI, use the local library under `packages/aioserin` for
 development as described in [Checks](#checks).
 

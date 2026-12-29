@@ -20,6 +20,9 @@ HEARTBEAT_TIMEOUT_S: Final = 75.0
 OUTCOME_TIMEOUT_S: Final = 25.0
 #: The wait before the one retry of a ``409 command-busy`` (contract 10.6).
 BUSY_RETRY_S: Final = 5.0
+#: The kept time of the controller's last start is worked out again once it
+#: has moved this far from a new read's (contract 6.1).
+START_TOLERANCE_S: Final = 60.0
 
 
 class AuthMode(StrEnum):
@@ -84,6 +87,32 @@ class UpdateState(StrEnum):
 
     @classmethod
     def _missing_(cls, value: object) -> UpdateState:
+        return cls.UNKNOWN
+
+
+class ResetReason(StrEnum):
+    """Why the controller last started (contract 6.1). A word this library
+    does not know is ``UNKNOWN``."""
+
+    POWER_ON = "poweron"
+    EXTERNAL = "ext"
+    SOFTWARE = "sw"
+    PANIC = "panic"
+    INTERRUPT_WATCHDOG = "int_wdt"
+    TASK_WATCHDOG = "task_wdt"
+    WATCHDOG = "wdt"
+    BROWNOUT = "brownout"
+    POWER_GLITCH = "pwr_glitch"
+    CPU_LOCKUP = "cpu_lockup"
+    DEEP_SLEEP = "deepsleep"
+    SDIO = "sdio"
+    USB = "usb"
+    JTAG = "jtag"
+    EFUSE = "efuse"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def _missing_(cls, value: object) -> ResetReason:
         return cls.UNKNOWN
 
 
