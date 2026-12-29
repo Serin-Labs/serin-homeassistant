@@ -8,8 +8,11 @@ rules:
     status: exempt
     comment: The integration registers no actions of its own.
   appropriate-polling:
-    status: exempt
-    comment: Pushed by the controller's stream (local_push); nothing is polled.
+    status: done
+    comment: >
+      The controller's stream pushes every state (local_push). Only the
+      controller's health, which the stream does not carry, is polled: once
+      a minute, and only while one of its sensors is enabled (contract 6.1).
   brands: done
   common-modules: done
   config-flow: done
@@ -79,8 +82,9 @@ rules:
     status: done
     comment: >
       Running or Power (status report), the Filter sign reset event,
-      service-only readings and readings the controller does not poll
-      are disabled by default.
+      service-only readings, readings the controller does not poll, and
+      the controller's Wi-Fi signal, last restart and restart reason are
+      disabled by default.
   entity-translations:
     status: done
     comment: >
