@@ -27,7 +27,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from serin_mock import RunningMock
 
-from .conftest import HUB_ID, mock_hook, setup_entry, wait_for
+from .conftest import HUB_ID, drop_stream, mock_hook, pass_grace, setup_entry, wait_for
 
 EVENT_ID = "event.example_house_filter_sign_reset"
 BUTTON_ID = "button.kitchen_reset_filter_sign"
@@ -135,9 +135,8 @@ async def test_confirmed(
     hub.controller.publish(hub.controller.outcome_message("command", record))
     hub.controller.set_reading(4, "filter_sign", "ON")
     await wait_for(lambda: hass.states.is_state("binary_sensor.kitchen_filter", STATE_ON))
-    await mock_hook(hub, "stream/drop")
-    await wait_for(lambda: hass.states.is_state(EVENT_ID, STATE_UNAVAILABLE))
-    await wait_for(lambda: hub_entry.runtime_data.last_update_success)
+    await drop_stream(hub, hub_entry)
+    await wait_for(lambda: hub_entry.runtime_data.controller.available)
     await hass.async_block_till_done()
     assert len(received) == 2
 
@@ -193,7 +192,8 @@ async def test_readback_during_reconnect(
     received: list[State],
     device_registry: dr.DeviceRegistry,
 ) -> None:
-    """The recovered result fires after the available baseline, once."""
+    """A result recovered while the stream is lost for longer than its grace
+    fires after the available baseline, once."""
     coordinator = hub_entry.runtime_data
     device = device_registry.async_get_device_by_identifier(
         (DOMAIN, coordinator.data.topology.units[4]), hub_entry.entry_id
@@ -206,6 +206,7 @@ async def test_readback_during_reconnect(
         assert not check
         device_registry.async_update_device(device.id, name_by_user="Kitchen west")
         coordinator._on_event(Event(EventType.DISCONNECTED))
+        await pass_grace(hass)
         return result()
 
     with patch("aioserin.SerinController.filter_reset", side_effect=recover):

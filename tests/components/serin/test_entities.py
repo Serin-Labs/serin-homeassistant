@@ -28,7 +28,7 @@ from syrupy.assertion import SnapshotAssertion
 
 from serin_mock import RunningMock
 
-from .conftest import HUB_ID, mock_hook, report, setup_entry, wait_for
+from .conftest import HUB_ID, drop_stream, mock_hook, report, setup_entry, wait_for
 
 
 def state_of(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -508,11 +508,10 @@ async def test_controller_issue_replay_needs_current_declaration(
         await read_common()
 
     with patch.object(coordinator.controller, "refresh_common", delayed):
-        await mock_hook(hub, "stream/drop")
-        await wait_for(lambda: state_of(hass, eid) == STATE_UNAVAILABLE)
+        await drop_stream(hub, hub_entry)
         del ctrl.issues[("bus_degraded", 0)]
         ctrl.controller_issue_defs = None
-        await wait_for(lambda: coordinator.last_update_success)
+        await wait_for(lambda: coordinator.controller.available)
         assert state_of(hass, eid) in (STATE_UNKNOWN, STATE_UNAVAILABLE)
         release.set()
         await wait_for(lambda: entity_registry.async_get(eid) is None)

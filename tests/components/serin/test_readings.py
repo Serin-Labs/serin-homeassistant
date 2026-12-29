@@ -36,7 +36,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from serin_mock import RunningMock
 
-from .conftest import HUB_ID, mock_hook, report, setup_entry, wait_for
+from .conftest import HUB_ID, drop_stream, mock_hook, report, setup_entry, wait_for
 
 PLATFORMS: list[str] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -511,8 +511,7 @@ async def test_replacement_during_common_refresh(
 
     with patch.object(coordinator.controller, "refresh_common", delayed):
         if replay:
-            await mock_hook(hub, "stream/drop")
-            await wait_for(lambda: not coordinator.last_update_success)
+            await drop_stream(hub, hub_entry)
         unit = controller.units[14]
         unit.equipment_id = 256
         controller.bump_crev()
@@ -652,8 +651,7 @@ async def test_polling_revision_before_discovery(
     with patch.object(coordinator.controller, "refresh_common", delayed):
         try:
             if replay:
-                await mock_hook(hub, "stream/drop")
-                await wait_for(lambda: not coordinator.last_update_success)
+                await drop_stream(hub, hub_entry)
             for item in controller.units[14].readings or []:
                 if item["key"] in COIL_KEYS:
                     item["polled"] = False

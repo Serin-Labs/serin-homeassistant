@@ -4,6 +4,7 @@ host other than 127.0.0.1."""
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from datetime import timedelta
 from functools import partial
 from typing import Any
 from unittest.mock import patch
@@ -11,12 +12,13 @@ from unittest.mock import patch
 import aiohttp
 import pytest
 from aioserin import SerinClient, SerinController, token_name_for
-from custom_components.serin.const import DOMAIN
+from custom_components.serin.const import DOMAIN, STREAM_LOSS_GRACE
 from custom_components.serin.search import FoundController
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import instance_id
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from serin_mock import RunningMock, start_mock
 
@@ -127,6 +129,20 @@ async def mock_hook(mock: RunningMock, name: str, body: dict[str, Any] | None = 
     ):
         assert resp.status == 200, await resp.text()
         return await resp.json()
+
+
+async def drop_stream(mock: RunningMock, entry: MockConfigEntry) -> None:
+    """End every stream of the mock with no close frame, and wait until the
+    client saw it. The client attaches again by itself, inside the grace."""
+    controller = entry.runtime_data.controller
+    await mock_hook(mock, "stream/drop")
+    await wait_for(lambda: not controller.synced)
+
+
+async def pass_grace(hass: HomeAssistant, seconds: float = STREAM_LOSS_GRACE + 1) -> None:
+    """Move the clock past a lost stream's grace, or ``seconds`` into it."""
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await hass.async_block_till_done()
 
 
 @pytest.fixture

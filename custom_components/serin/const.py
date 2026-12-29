@@ -20,6 +20,11 @@ READY_TIMEOUT: Final = 30.0
 #: setpoint is sent in the new mode (the contract orders neither, 9.4).
 MODE_FOLLOW_TIMEOUT: Final = 5.0
 
+#: How long the entities keep the state they held after the stream ends, while
+#: the library attaches again; the contract allows at most 10 seconds (9.10).
+#: The time counts from the first loss.
+STREAM_LOSS_GRACE: Final = 10.0
+
 #: How often the controller's health is read while an entity shows it; the
 #: contract asks for no more than once a minute (6.1).
 HEALTH_INTERVAL: Final = timedelta(seconds=60)

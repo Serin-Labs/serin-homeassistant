@@ -9,6 +9,7 @@ The controller's health is not on the stream; ``health.py`` reads it.
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, override
 
 from aioserin import (
@@ -43,13 +44,14 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
     UpdateFailedUnreachable,
 )
 
-from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT
+from .const import DOMAIN, LOGGER, MANUFACTURER, READY_TIMEOUT, STREAM_LOSS_GRACE
 from .health import SerinHealthCoordinator
 from .polling import DetailedPolling
 from .readings import NAMED_KEYS, Described, current_reading, described_entities
@@ -135,6 +137,9 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         self._ready = False
         self.controller_issues_current = False
         self._remove_listener: CALLBACK_TYPE | None = None
+        #: Cancels the timer of a lost stream's grace (9.10); ``None`` when
+        #: no grace runs.
+        self._cancel_grace: CALLBACK_TYPE | None = None
         #: The stream stopped because another device answers at the entry's
         #: address; set up again when discovery finds the controller.
         self.other_device = False
@@ -199,8 +204,9 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
     @override
     async def _async_update_data(self) -> SerinData:
         """The current data. The stream pushes every change, so this is only
-        asked at setup and by a manual update request."""
-        if not self.controller.available or self.controller.common is None:
+        asked at setup and by a manual update request. Inside a lost
+        stream's grace it is the data last held (9.10)."""
+        if not (self.controller.available or self.stream_held) or self.controller.common is None:
             raise UpdateFailedUnreachable(translation_domain=DOMAIN, translation_key="stream_down")
         return self._snapshot()
 
@@ -222,6 +228,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
     async def async_stop(self) -> None:
         """Close the stream and stop attaching again."""
         self._ready = False
+        # Nothing fires after the entry is unloaded.
+        self._end_grace()
         if self._remove_listener is not None:
             self._remove_listener()
             self._remove_listener = None
@@ -402,6 +410,11 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             case EventType.SYNCED:
                 self._track_readings()
                 self.data = self._snapshot()
+                if self._end_grace():
+                    # Attached again inside the grace: the entities never
+                    # turned unavailable and nothing is logged. The health
+                    # is still read now; a restart shows only there (6.1).
+                    self.health.async_stream_changed(True)
                 self._set_available(True, None)
                 # The client reads Common after every replay. A restart can
                 # reuse crev, so even an equal number cannot authorize new
@@ -416,8 +429,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 if event.message is not None:
                     self._on_message(event.message)
             case EventType.DISCONNECTED:
-                if self._set_available(False, event.error):
-                    self.async_update_listeners()
+                self._start_grace(event.error)
             case EventType.STOPPED:
                 self._on_stopped(event.error)
             case _:
@@ -510,10 +522,43 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             for key in readings
         }
 
+    @property
+    def stream_held(self) -> bool:
+        """The stream is lost and its grace runs: the entities show the state
+        last held (9.10)."""
+        return self._cancel_grace is not None
+
+    @callback
+    def _start_grace(self, error: BaseException | None) -> None:
+        """The stream ended and the library attaches again. The entities keep
+        their state for ``STREAM_LOSS_GRACE``; without a ``replay_end`` in
+        that time they turn unavailable (9.10). The time counts from the
+        first loss: an attach that fails inside it does not start it again."""
+        if self._cancel_grace is not None or not self.last_update_success:
+            return
+
+        @callback
+        def expired(_now: datetime) -> None:
+            self._cancel_grace = None
+            if self._set_available(False, error):
+                self.async_update_listeners()
+
+        self._cancel_grace = async_call_later(self.hass, STREAM_LOSS_GRACE, expired)
+
+    @callback
+    def _end_grace(self) -> bool:
+        """Cancel the grace's timer. ``True`` when a grace ran."""
+        if self._cancel_grace is None:
+            return False
+        self._cancel_grace()
+        self._cancel_grace = None
+        return True
+
     @callback
     def _set_available(self, available: bool, error: BaseException | None) -> bool:
-        """Log once when the stream is lost and once when it is back. ``True``
-        when the availability changed."""
+        """Log once when the stream is lost for longer than its grace, or
+        stopped, and once when it is back. ``True`` when the availability
+        changed."""
         if available == self.last_update_success:
             return False
         self.last_update_success = available
@@ -529,6 +574,8 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         """The library stops only when asked or when reconnecting cannot help."""
         if error is None or not self._ready:
             return
+        # No grace: a stopped stream does not attach again by itself.
+        self._end_grace()
         if self._set_available(False, error):
             self.async_update_listeners()
         if isinstance(error, SerinAuthError):
