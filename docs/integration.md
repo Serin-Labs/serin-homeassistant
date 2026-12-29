@@ -162,6 +162,14 @@ If **Last restart** changes when you did not restart the controller, look
 at **Restart reason**. A watchdog, a software fault or a low supply voltage
 is a reason to report the problem.
 
+Home Assistant calculates **Last restart** from its own clock and the
+controller's running time, once for each start of the controller. It keeps
+the value while the controller runs and when Home Assistant restarts. A
+correction that moves Home Assistant's clock back does not change the
+value. A correction that moves the clock forward by more than one minute
+can change the value once, because Home Assistant cannot tell that
+correction from a restart of the controller.
+
 ### Service readings
 
 A controller can also describe the other readings that it decodes from each
@@ -305,10 +313,19 @@ A unit that the controller cannot reach makes its entities unavailable.
 Its **Unit unreachable** problem entity stays available and shows the
 problem.
 
-Home Assistant checks once during setup for **Wi-Fi signal**, **Last
-restart** and **Restart reason**. When at least one of these sensors is
-enabled, Home Assistant reads the controller's health once a minute while
-connected and again when the connection returns.
+Home Assistant reads the controller's health at these times:
+
+- Once each time it sets up the integration: when Home Assistant starts
+  and each time the integration is reloaded. This read finds which of
+  **Wi-Fi signal**, **Last restart** and **Restart reason** the controller
+  reports. It occurs also when all three sensors are disabled. If it
+  fails, Home Assistant reads again once a minute until the controller
+  answers.
+- While at least one of the three sensors is enabled: once a minute while
+  connected, and once each time the connection returns.
+
+With all three sensors disabled, Home Assistant reads the controller's
+health at no other time.
 
 ## Examples and use cases
 
