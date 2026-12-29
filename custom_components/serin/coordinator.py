@@ -129,6 +129,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
         #: ``(platform, addr, key)``.
         self._described_made: set[tuple[Platform, int, str]] = set()
         self._ready = False
+        self.controller_issues_current = False
         self._remove_listener: CALLBACK_TYPE | None = None
         #: The stream stopped because another device answers at the entry's
         #: address; set up again when discovery finds the controller.
@@ -188,6 +189,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
             await self.async_stop()
             raise UpdateFailed(translation_domain=DOMAIN, translation_key="stream_failed") from err
         self.data = self._snapshot()
+        self.controller_issues_current = True
         self._ready = True
 
     @override
@@ -401,6 +403,7 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
                 # reuse crev, so even an equal number cannot authorize new
                 # diagnostics until that read rebuilds the waiting list (7.6).
                 self._awaiting_support.clear()
+                self.controller_issues_current = False
                 self.async_update_listeners()
                 self._add_entities()
             case EventType.COMMON:
@@ -419,13 +422,19 @@ class SerinCoordinator(DataUpdateCoordinator[SerinData]):
     @callback
     def _on_common(self) -> None:
         new = self._snapshot()
-        if new.topology != self.data.topology or new.power_reports != self.data.power_reports:
+        if (
+            new.topology != self.data.topology
+            or new.power_reports != self.data.power_reports
+            or new.common.controller_issue_defs != self.data.common.controller_issue_defs
+        ):
             # Entity setup binds each device and its translated descriptions.
             # Changing the role also changes the binary sensor's device class.
+            # A new issue declaration needs a complete replay (11.1).
             LOGGER.debug("Devices of %s changed; reloading", self.name)
             self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
             return
         self.data = new
+        self.controller_issues_current = True
         self._update_registry()
         self.async_sync_described()
         self.async_update_listeners()
