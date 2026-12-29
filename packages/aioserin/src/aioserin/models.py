@@ -21,6 +21,7 @@ from .const import (
     KIND_WORDS,
     READING_KEYS,
     SETPOINT_MODES,
+    START_DRIFT,
     START_TOLERANCE_S,
     AuthMode,
     Freshness,
@@ -727,17 +728,27 @@ def last_start(
 
     ``kept`` is the value worked out before and ``kept_uptime_s`` the
     ``uptime_s`` of the read before this one. ``kept`` is returned while it
-    holds, so the value does not move by a second or two on every read. It
-    is worked out again when ``uptime_s`` is lower than ``kept_uptime_s`` (a
-    new start), or when ``kept`` is more than a minute from the new value (a
-    start between two reads far apart, or a client clock that was set).
+    holds, so the value moves only at a new start. It is worked out again
+    when ``uptime_s`` is lower than ``kept_uptime_s``, or when the new value
+    is later than ``kept`` by more than ``START_TOLERANCE_S`` plus
+    ``START_DRIFT`` of ``uptime_s``: a start between two reads far apart,
+    or one that ``kept_uptime_s`` cannot show, as after the client itself
+    started again.
+
+    The allowance grows with the uptime because the controller's counter and
+    the client's clock do not run at the same rate: the difference between
+    the two values grows for as long as the controller runs, and a fixed
+    limit would be passed with no start. A new value earlier than ``kept``
+    is never a start, which only makes the value later: the client's clock
+    was set back, and ``kept`` stays. A clock set forward by more than the
+    allowance cannot be told from a start, and gives the new value.
     """
     fresh = received - timedelta(seconds=uptime_s)
     if kept is None:
         return fresh
     if kept_uptime_s is not None and uptime_s < kept_uptime_s:
         return fresh
-    if abs((fresh - kept).total_seconds()) > START_TOLERANCE_S:
+    if (fresh - kept).total_seconds() > START_TOLERANCE_S + START_DRIFT * uptime_s:
         return fresh
     return kept
 

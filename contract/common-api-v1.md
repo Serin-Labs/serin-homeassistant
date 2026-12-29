@@ -418,9 +418,22 @@ A client treats a word it does not know as `unknown` (section 2).
 last started takes the time the answer arrived minus `uptime_s`. It works
 this out once for each start and keeps the value: worked out again on every
 read, it would move by a second or two each time. It works it out again
-when `uptime_s` is lower than in the read before, which is a new start, or
-when the kept value has moved more than a minute from the new one, which is
-a client clock that was set.
+only when a read shows a new start:
+
+- `uptime_s` is lower than in the read before; or
+- the new value is later than the kept one by more than a minute plus one
+  thousandth of `uptime_s`. This is a start between two reads far apart,
+  or a start that the client cannot see in `uptime_s` because it has no
+  read before, as after the client itself started again.
+
+The allowance grows with `uptime_s` because the controller's counter and
+the client's clock do not run at the same rate. The difference between the
+two values grows for as long as the controller runs, and a fixed allowance
+would be passed after some weeks with no start. A new value that is earlier
+than the kept one is never a start, because a start only makes the value
+later: the client's clock was set back, and the kept value stays. A client
+clock that was set forward by more than the allowance cannot be told from
+a start, and gives the new value.
 
 **Refusals.** `404` in any form means the controller does not serve the
 route. `503` means it cannot answer now; serin-multi's slug is
@@ -1535,7 +1548,9 @@ into the design; the others stand as written here unless an owner ruling
 R3; S29 and S30 were added then. S10 and S12 were rewritten, and S31 and
 S32 added, when the design made the static read a static view
 (2026-12-19). S33 was added on 2026-12-20 with owner ruling R9. S34 was
-added on 2026-12-28.
+added on 2026-12-28; its rule for the time of the last start was rewritten
+on 2026-12-29, when a fixed allowance of a minute was found to be passed by
+the drift between the controller's counter and the client's clock.
 
 | # | Section | Point |
 |---|---|---|
@@ -1572,7 +1587,7 @@ added on 2026-12-28.
 | S31 | 7 | the static read is a static view: a reading never changes its bytes, only configuration does; no reach, seen times, `climate_action`, status words, `shown`, `members_differ`, `range` or `reported_range`; `common.version` `0` is a draft. In the design since 2026-12-19 |
 | S32 | 7.4 | a zone's constraints are those of the unit it shows; in a mixed zone they change with that unit, and `crev` with them. In the design since 2026-12-19 |
 | S33 | 7.7 | Described readings (2026-12-20, from owner ruling R9): optional `readings` at the top (`key`, `name`, `kind`, `unit`, `quantity`) and on each unit (`key`, `polled` and optional `name`, `presentation`, `role`, `poll_controlled`), version stays 1; every key on a unit is described at the top, each key once in each list; an unknown `quantity` is `number` or `text` by `kind`; a unit's stored settings are not listed (the firmware's judgement, not checkable by a client), and any named key may be listed; values are ordinary `obs` messages; a key never changes meaning |
-| S34 | 6.1 | The controller's health (2026-12-28): an optional route `GET /api/v1/device`, `read` scope, version stays 1; `404` means not served; optional members `uptime_s`, `reset_reason` and `wifi.rssi_dbm`, each used only when present; a client reads it at most once a minute, and once when its stream attaches again, and only while its stream is attached; the time of the last start is worked out once for each start |
+| S34 | 6.1 | The controller's health (2026-12-28): an optional route `GET /api/v1/device`, `read` scope, version stays 1; `404` means not served; optional members `uptime_s`, `reset_reason` and `wifi.rssi_dbm`, each used only when present; a client reads it at most once a minute, and once when its stream attaches again, and only while its stream is attached; the time of the last start is worked out once for each start: again only when `uptime_s` is lower than in the read before, or the new value is later than the kept one by more than a minute plus one thousandth of `uptime_s` |
 
 ## Appendix B: problem types
 
