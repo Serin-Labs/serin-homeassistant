@@ -20,8 +20,8 @@ Assistant when it occurs, so Home Assistant does not poll it.
 ## Installation
 
 1. Install the integration through the Home Assistant Marketplace (HACS),
-   or copy the folder `custom_components/serin` into the `custom_components`
-   folder of your Home Assistant configuration.
+   or copy `custom_components/serin` from the [latest release](https://github.com/Serin-Labs/serin-homeassistant/releases/latest)
+   into the `custom_components` folder of your Home Assistant configuration.
 2. Restart Home Assistant. Home Assistant can discover controllers only
    after this restart.
 3. Home Assistant finds Serin controllers on your network by itself. Go to
@@ -42,7 +42,8 @@ Assistant when it occurs, so Home Assistant does not poll it.
 | Host | The IP address of the controller, or its host name, for example `serin-3f2a.local`. |
 | Password | Only when the controller has a password. The password of the controller's web page. |
 
-The integration has no options.
+After setup, you can choose whether diagnostic entities
+[follow detailed polling](#follow-detailed-polling). This option is off by default.
 
 ## Removal
 
