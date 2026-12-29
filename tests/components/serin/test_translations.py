@@ -75,6 +75,10 @@ async def test_entity_labels(hass: HomeAssistant) -> None:
         "sensor.room_temperature.name": "Room temperature",
         "sensor.outdoor_temperature.name": "Outdoor air temperature",
         "sensor.compressor_frequency.name": "Compressor frequency",
+        "sensor.wifi_signal.name": "Wi-Fi signal",
+        "sensor.last_restart.name": "Last restart",
+        "sensor.restart_reason.name": "Restart reason",
+        "sensor.restart_reason.state.task_wdt": "Task watchdog",
         "climate.zone.state_attributes.fan_mode.state.mid_high": "Medium high",
         "climate.zone.state_attributes.swing_mode.state.pos1": "Ceiling",
         "climate.zone.state_attributes.swing_mode.state.pos2": "High",
@@ -105,3 +109,12 @@ async def test_stage_captions(hass: HomeAssistant) -> None:
                 == climate["zone"]["state_attributes"][vane]
             )
         assert icons[variant] == icons["zone"]
+
+
+def test_every_restart_reason_has_a_text() -> None:
+    """Each state the restart reason sensor can take (contract 6.1)."""
+    from custom_components.serin.sensor import HEALTH_SENSORS
+
+    description = next(d for d in HEALTH_SENSORS if d.key == "restart_reason")
+    assert description.options
+    assert set(TEXTS["entity"]["sensor"]["restart_reason"]["state"]) == set(description.options)
