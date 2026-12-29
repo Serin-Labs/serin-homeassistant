@@ -12,6 +12,7 @@ import re
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from .const import (
     KIND_WORDS,
     READING_KEYS,
     SETPOINT_MODES,
+    START_TOLERANCE_S,
     AuthMode,
     Freshness,
     IssueDef,
@@ -30,6 +32,7 @@ from .const import (
     Quantity,
     Reach,
     ReadingKind,
+    ResetReason,
     UnitClass,
     UpdateState,
     Validity,
@@ -659,6 +662,84 @@ class CommonDocument:
             },
             raw=doc,
         )
+
+
+# ----- the controller's health --------------------------------------------------
+
+
+def _whole(value: Any) -> int | None:
+    """A JSON integer; ``bool`` never passes as one."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+@dataclass(frozen=True, slots=True)
+class ControllerHealth:
+    """``GET /api/v1/device`` (contract 6.1): the controller's health.
+
+    Every member is optional and read leniently: a member the answer lacks,
+    or one of the wrong JSON type, is ``None`` here. Only an answer that is
+    not a JSON object raises :class:`~aioserin.exceptions.SerinProtocolError`.
+    """
+
+    #: The seconds since the controller started; ``None`` when not sent.
+    uptime_s: int | None
+    #: Why it last started, as the controller's own word; ``None`` when not sent.
+    reset_reason_word: str | None
+    #: Whether the answer carries ``wifi.rssi_dbm`` at all, as a number or ``null``.
+    has_wifi_signal: bool
+    #: The Wi-Fi signal in dBm; ``None`` with no connection, no sample, or no member.
+    wifi_rssi_dbm: int | None
+
+    @property
+    def reset_reason(self) -> ResetReason | None:
+        """Why the controller last started; ``UNKNOWN`` for a word this
+        library does not know, ``None`` when the controller sent none."""
+        return None if self.reset_reason_word is None else ResetReason(self.reset_reason_word)
+
+    @staticmethod
+    def parse(value: Any) -> ControllerHealth:
+        doc = _obj(value, "device")
+        uptime = _whole(doc.get("uptime_s"))
+        reason = doc.get("reset_reason")
+        wifi = doc.get("wifi")
+        has_signal = False
+        rssi: int | None = None
+        if isinstance(wifi, dict) and "rssi_dbm" in wifi:
+            rssi = _whole(wifi["rssi_dbm"])
+            has_signal = rssi is not None or wifi["rssi_dbm"] is None
+        return ControllerHealth(
+            uptime_s=uptime if uptime is not None and uptime >= 0 else None,
+            reset_reason_word=reason if isinstance(reason, str) and reason else None,
+            has_wifi_signal=has_signal,
+            wifi_rssi_dbm=rssi,
+        )
+
+
+def last_start(
+    received: datetime,
+    uptime_s: int,
+    *,
+    kept: datetime | None = None,
+    kept_uptime_s: int | None = None,
+) -> datetime:
+    """When the controller last started (contract 6.1): ``received``, the
+    time a health answer arrived, minus its ``uptime_s``.
+
+    ``kept`` is the value worked out before and ``kept_uptime_s`` the
+    ``uptime_s`` of the read before this one. ``kept`` is returned while it
+    holds, so the value does not move by a second or two on every read. It
+    is worked out again when ``uptime_s`` is lower than ``kept_uptime_s`` (a
+    new start), or when ``kept`` is more than a minute from the new value (a
+    start between two reads far apart, or a client clock that was set).
+    """
+    fresh = received - timedelta(seconds=uptime_s)
+    if kept is None:
+        return fresh
+    if kept_uptime_s is not None and uptime_s < kept_uptime_s:
+        return fresh
+    if abs((fresh - kept).total_seconds()) > START_TOLERANCE_S:
+        return fresh
+    return kept
 
 
 # ----- stream messages ----------------------------------------------------------

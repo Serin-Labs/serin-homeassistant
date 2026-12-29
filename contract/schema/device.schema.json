@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serin.invalid/common-api/v1/device.schema.json",
+  "title": "GET /api/v1/device, the controller's health, Common API version 1",
+  "description": "contract/common-api-v1.md section 6.1. The route is optional and so is every member. Unknown members are allowed everywhere.",
+  "type": "object",
+  "properties": {
+    "uptime_s": {"type": "integer", "minimum": 0, "description": "seconds since the controller started"},
+    "reset_reason": {"type": "string", "minLength": 1, "description": "why the controller last started; a client treats a word it does not know as unknown"},
+    "wifi": {
+      "type": "object",
+      "properties": {
+        "rssi_dbm": {"type": ["integer", "null"], "maximum": 0, "description": "null with no connection or no sample"}
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@ from .client import SerinClient, make_request_id, problem_slug, token_name_for
 from .const import (
     COMMON_API_VERSION,
     READING_KEYS,
+    START_TOLERANCE_S,
     SUBPROTOCOL,
     TOKEN_SCOPES,
     AuthMode,
@@ -29,6 +30,7 @@ from .const import (
     Reach,
     ReadingKey,
     ReadingKind,
+    ResetReason,
     UnitClass,
     UpdateState,
     Validity,
@@ -78,6 +80,7 @@ from .models import (
     CondMessage,
     Constraint,
     Constraints,
+    ControllerHealth,
     DescribedReading,
     Device,
     DeviceMessage,
@@ -100,17 +103,19 @@ from .models import (
     ZoneMember,
     ZoneMessage,
     decimal_text,
+    last_start,
     parse_decimal,
     parse_message,
 )
 from .state import LiveState
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "COMMON_API_VERSION",
     "DHCP_MATCHERS",
     "READING_KEYS",
+    "START_TOLERANCE_S",
     "SUBPROTOCOL",
     "TOKEN_SCOPES",
     "ZEROCONF_MATCHER",
@@ -122,6 +127,7 @@ __all__ = [
     "CondMessage",
     "Constraint",
     "Constraints",
+    "ControllerHealth",
     "DescribedReading",
     "Device",
     "DeviceMessage",
@@ -145,6 +151,7 @@ __all__ = [
     "ReadingDescription",
     "ReadingKey",
     "ReadingKind",
+    "ResetReason",
     "SeenMessage",
     "SerinApiError",
     "SerinAuthError",
@@ -198,6 +205,7 @@ __all__ = [
     "__version__",
     "decimal_text",
     "is_serin_hostname",
+    "last_start",
     "make_request_id",
     "not_sent_category",
     "parse_decimal",

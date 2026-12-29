@@ -48,7 +48,7 @@ async with aiohttp.ClientSession() as session:
 |---|---|
 | `TxtRecord.parse(properties)`, `.offer()` → `Offer` | the TXT record (text or bytes) and whether to offer the host: `OFFER`, `NOT_SERIN`, `NO_COMMON_API` (Pro tier), `NO_ID`, `UNKNOWN_AUTH`, `VERSION_TOO_LOW` |
 | `is_serin_hostname`, `ZEROCONF_MATCHER`, `DHCP_MATCHERS` | section 4.2 and Home Assistant's matchers |
-| `SerinClient(session, host, *, port, token, request_timeout, min_version)` | HTTP, one request at a time: `probe()`, `obtain_token(name, password)`, `revoke_token()`, `get_common(expected_id=)`, `post_zone_command` / `get_zone_command`, `post_unit_command` / `get_unit_command`, `clear_issue` |
+| `SerinClient(session, host, *, port, token, request_timeout, min_version)` | HTTP, one request at a time: `probe()`, `obtain_token(name, password)`, `revoke_token()`, `get_common(expected_id=)`, `post_zone_command` / `get_zone_command`, `post_unit_command` / `get_unit_command`, `clear_issue`, `get_health()` |
 | `SerinController(client, *, expected_id, reconnect, …)` | the stream kept attached: `start()`, `stop()`, `run()`, `wait_ready()`, `add_listener()`, `events()`, `refresh_common()`; commands `zone_command()`, `set_power/mode/setpoint/setpoint_band/fan/vane/hvane()`, `filter_reset()`, `clear_issue()`; `validate_zone_command()`, `validate_filter_reset()` |
 | `controller.common` | the last `CommonDocument` (units, zones, `Constraints` with `SetpointConstraint.range_for(mode)` and `SetpointBandConstraint`, and the described readings: `readings` by key, `Unit.readings`, `described(addr)`) |
 | `controller.state` | the `LiveState`: `units`, `zones`, `readings[addr][key]`, `issues[(def, subject)]`, `device`, `bus_down`, `unit_available()`, `zone_reading()`, `zone_mode()` |
@@ -57,6 +57,7 @@ async with aiohttp.ClientSession() as session:
 | messages | `DeviceMessage`, `ZoneMessage`, `UnitMessage`, `ObsMessage` (`number`, `is_on`, `word`, `is_current`), `SeenMessage`, `CondMessage`, `BoundaryMessage`, `OutcomeMessage`, `UnknownMessage`; `parse_message()` |
 | `CommandResult` | `outcome`, `ns_reason`, `category`, `source` (`post`, `stream`, `readback`); `raise_for_outcome()` |
 | described readings | `ReadingDescription` (`key`, `name`, `kind`, `unit`, `quantity`, `quantity_word`), `UnitReading` (`key`, `polled`, `role`, `name`, `presentation`, `poll_controlled`), `DescribedReading`, `ReadingKind`, `Quantity` and `READING_KEYS`, the named keys a client skips in the described lists (contract 7.7 rule 2) |
+| the controller's health | `ControllerHealth` (`uptime_s`, `reset_reason`, `reset_reason_word`, `has_wifi_signal`, `wifi_rssi_dbm`), `ResetReason`, `last_start()` and `START_TOLERANCE_S` (contract 6.1) |
 | helpers | `decimal_text`, `parse_decimal`, `problem_slug`, `make_request_id`, `token_name_for`, `not_sent_category` |
 
 ### Exceptions
@@ -141,6 +142,18 @@ SerinError
   The stream's state holds every reading the controller sends, described or
   not, in `state.readings[addr][key]`; `ObsMessage.known` stays true only for
   the named keys of section 8.
+- **The controller's health** (contract 6.1, since 0.4.0). `get_health()`
+  reads the optional route `GET /api/v1/device`: `None` when the controller
+  does not serve it (`404`), `SerinUnavailableError` on `503`. Every member
+  is optional and read leniently: one that is absent or of the wrong JSON
+  type is `None`, and `has_wifi_signal` says whether `wifi.rssi_dbm` was
+  sent at all, as a number or `null`. A reset reason the library does not
+  know is `ResetReason.UNKNOWN`; the controller's word stays in
+  `reset_reason_word`. The library does not poll: the caller reads at most
+  once a minute, and once when the stream attaches again, and only while
+  the stream is attached. `last_start()` gives the time of the last start
+  and keeps the value from read to read, so it changes only at a new start
+  or when the client's clock was set.
 - **Availability.** Use `state.bus_down` (the `bus_down` issue), not
   `boundary.bus` (N1); a unit is available while its `reach` is
   `reachable`; issue entities follow only the controller's availability.

@@ -45,6 +45,9 @@ background thread for synchronous callers.
   the descriptions at the top of the static read, each unit's keys with
   `polled`, and their values as ordinary `obs` messages. A fixture with
   none (the one-unit fixture) sends no `readings` member.
+- The controller's health (contract 6.1) from a fixture's `health` member
+  on `GET /api/v1/device`, with `uptime_s` counting on; `404` for a fixture
+  with none (the one-unit fixture), `503 device-unavailable` on request.
 - The stream: replay in contract order, then changes, then a heartbeat every
   `heartbeat_s`; `n` from 1 with no gap; closes `1008`, `1013`, `4002`,
   `4003`.
@@ -94,6 +97,7 @@ mock does not hold.
 | `stream/drop-refused` | `{"count": 1}` | the next `count` `refused` messages are not sent, as when the controller's refusal ring overflows (S23); the outcome stays readable by id |
 | `generation/roll` | `{}` | a new request-id generation now; the old one retires |
 | `fault` | `{"unit": 8, "code": "6602"}` | `fault` reading, and `unit_fault_recorded` raised for the unit's `addr` (S28) with `fault_code` |
+| `health` | `{"health": {"uptime_s": 4, "reset_reason": "sw", "wifi": {"rssi_dbm": -61}}}`, `{"health": null}` or `{"unavailable": true}` | another health document, as after a restart, with `uptime_s` counting on from now; `null`: the route answers `404`; `unavailable`: it answers `503` until set `false` (contract 6.1) |
 
 `GET /_mock/txt` returns the TXT record the controller would announce (the
 mock has no mDNS responder). `GET /_mock/stats` returns request counts.

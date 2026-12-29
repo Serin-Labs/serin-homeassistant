@@ -64,6 +64,11 @@ MODE_MEMBERS = ("range", "reported_range")
 # (rule 2); which values are a unit's settings is the firmware's judgement and
 # is not checked.
 READING_KINDS = ("number", "onoff", "enum", "text")
+# The controller's health (6.1): why it last started.
+RESET_REASONS = {
+    "poweron", "ext", "sw", "panic", "int_wdt", "task_wdt", "wdt", "brownout", "pwr_glitch",
+    "cpu_lockup", "deepsleep", "sdio", "usb", "jtag", "efuse", "unknown",
+}  # fmt: skip
 
 
 @cache
@@ -286,6 +291,18 @@ def check_common(doc: Any) -> list[str]:
                 out.append(f"{where}: member {m.get('unit')} equipment_id differs from the unit's")
         if isinstance(zone.get("constraints"), list):
             out += check_constraints(zone["constraints"], where)
+    return out
+
+
+def check_device(doc: Any) -> list[str]:
+    """GET /api/v1/device (section 6.1), for a host that serves it. Every
+    member is optional; one that is sent has its type and its words."""
+    out = schema_findings("device", doc, "device")
+    if not isinstance(doc, dict):
+        return out
+    reason = doc.get("reset_reason")
+    if isinstance(reason, str) and reason and reason not in RESET_REASONS:
+        out.append(f"device: reset_reason {reason!r} is not a known word (6.1)")
     return out
 
 
