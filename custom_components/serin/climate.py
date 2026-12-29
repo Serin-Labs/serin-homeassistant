@@ -17,6 +17,7 @@ from homeassistant.components.climate import (
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN, MODE_FOLLOW_TIMEOUT
@@ -39,6 +40,7 @@ HVAC_MODES = {
 MODE_READINGS = {**HVAC_MODES, "auto_heat": HVACMode.HEAT_COOL, "auto_cool": HVACMode.HEAT_COOL}
 MODE_WORDS = {mode: word for word, mode in HVAC_MODES.items()}
 AUTO_WORDS = frozenset({"auto", "auto_heat", "auto_cool"})
+FAN_TRANSLATIONS: dict[int | None, str] = {3: "zone_three_speed", 4: "zone_four_speed"}
 ACTIONS = {action.value: action for action in HVACAction}
 
 DEFAULT_MIN_TEMP = 16.0
@@ -76,7 +78,6 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
     """A zone: what its shown unit says, and the commands the zone takes."""
 
     _attr_name = None
-    _attr_translation_key = "zone"
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator: SerinCoordinator, zone: Zone) -> None:
@@ -90,7 +91,14 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
     @callback
     @override
     def _handle_coordinator_update(self) -> None:
+        previous = self._attr_translation_key
         self._update_attrs()
+        if self._attr_translation_key != previous:
+            # HA refreshes the available modes on state writes. The key
+            # for their captions is registered only when adding the entity.
+            er.async_get(self.hass).async_update_entity(
+                self.entity_id, translation_key=self._attr_translation_key
+            )
         super()._handle_coordinator_update()
 
     def _word(self, key: str) -> str | None:
@@ -126,6 +134,10 @@ class SerinClimate(SerinZoneEntity, ClimateEntity):
         data = self.coordinator.data
         # A zone that went away sets the entry up again before this runs.
         constraints = data.common.zones[self.zone_id].constraints
+        # A speed word can have different captions on different equipment
+        # (7.5.3). Never count the offered options to infer a stage count.
+        fan = constraints.offered(Kind.FAN)
+        self._attr_translation_key = FAN_TRANSLATIONS.get(fan.stage_count if fan else None, "zone")
         features = ClimateEntityFeature(0)
 
         modes: list[HVACMode] = []

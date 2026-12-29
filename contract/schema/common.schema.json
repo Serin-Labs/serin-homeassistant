@@ -18,6 +18,12 @@
     "name": {"type": "string", "minLength": 1},
     "units": {"type": "array", "items": {"$ref": "#/$defs/unit"}},
     "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}},
+    "controller_issue_defs": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1, "not": {"enum": ["unit_unreachable", "unit_fault_recorded"]}},
+      "uniqueItems": true,
+      "contains": {"const": "bus_down"}
+    },
     "readings": {
       "type": "array",
       "items": {"$ref": "#/$defs/reading_description"},
@@ -139,6 +145,7 @@
         "kind": {"type": "string", "minLength": 1},
         "available": {"type": "boolean"},
         "basis": {"type": "string"},
+        "stage_count": {"type": ["integer", "null"], "minimum": 1},
         "enum": {"type": ["array", "null"], "items": {"type": "string"}}
       },
       "allOf": [

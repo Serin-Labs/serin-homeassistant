@@ -200,6 +200,9 @@ class Controller:
         self.device: JSON = copy.deepcopy(fixture["device"])
         self.name: str = fixture["name"]
         self.bus: str = fixture.get("bus", "up")
+        self.controller_issue_defs: list[str] | None = copy.deepcopy(
+            fixture.get("controller_issue_defs")
+        )
         self.started = time.monotonic()
         self.epoch = secrets.randbelow(1 << 16) + 1
         self.boot_nonce = secrets.token_hex(8)
@@ -365,6 +368,8 @@ class Controller:
             "units": units,
             "zones": zones,
         }
+        if self.controller_issue_defs is not None:
+            doc["controller_issue_defs"] = list(self.controller_issue_defs)
         if self.descriptions is not None:
             doc["readings"] = copy.deepcopy(self.descriptions)  # 7.7
         return doc

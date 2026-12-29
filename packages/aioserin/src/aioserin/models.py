@@ -16,11 +16,13 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
 from .const import (
+    CONTROLLER_ISSUES,
     KIND_WORDS,
     READING_KEYS,
     SETPOINT_MODES,
     AuthMode,
     Freshness,
+    IssueDef,
     Kind,
     NotSentCategory,
     ObsStatus,
@@ -153,6 +155,8 @@ class Constraint:
     basis: str
     enum: tuple[str, ...] | None
     raw: JSON = field(repr=False, compare=False)
+    #: Verified number of fixed fan speeds, independent of the offered words.
+    stage_count: int | None = field(default=None, kw_only=True)
 
     @property
     def options(self) -> tuple[str, ...]:
@@ -206,7 +210,15 @@ class Constraint:
                 heat=Range.parse(_req(doc, "heat", (dict, type(None)), what), f"{what} heat"),
                 cool=Range.parse(_req(doc, "cool", (dict, type(None)), what), f"{what} cool"),
             )
-        return Constraint(kind, available, basis, enum, doc)
+        stages = doc.get("stage_count") if kind == Kind.FAN else None
+        return Constraint(
+            kind,
+            available,
+            basis,
+            enum,
+            doc,
+            stage_count=stages if type(stages) is int and stages > 0 else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -565,6 +577,9 @@ class CommonDocument:
     readings: Mapping[str, ReadingDescription] = field(default_factory=dict)
     raw: JSON = field(default_factory=dict, repr=False, compare=False)
 
+    #: Recognized controller issues (11.1). Older controllers declare none.
+    controller_issue_defs: frozenset[str] = frozenset({IssueDef.BUS_DOWN.value})
+
     def unit(self, addr: int) -> Unit | None:
         return self.units.get(addr)
 
@@ -622,7 +637,14 @@ class CommonDocument:
         common = _obj(_req(doc, "common", dict, what), "common")
         units = [Unit.parse(u) for u in _list(doc, "units", what)]
         zones = [Zone.parse(z) for z in _list(doc, "zones", what)]
+        definitions = doc.get("controller_issue_defs")
+        supported = {IssueDef.BUS_DOWN.value}
+        if isinstance(definitions, list):
+            supported.update(
+                d for d in definitions if isinstance(d, str) and d in CONTROLLER_ISSUES
+            )
         return CommonDocument(
+            controller_issue_defs=frozenset(supported),
             version=_int(common, "version", "common"),
             crev=_int(common, "crev", "common"),
             device=Device.parse(_req(doc, "device", dict, what)),

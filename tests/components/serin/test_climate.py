@@ -635,3 +635,43 @@ async def test_command_auth_error_starts_reauth(
     await hass.async_block_till_done()
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+async def test_fan_stage_translations_change_in_place(
+    hass: HomeAssistant,
+    hub: RunningMock,
+    hub_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Late stage evidence changes only the captions, including on a renamed climate."""
+    fan = hub.controller.units[4].constraint("fan")
+    assert fan is not None
+    fan["stage_count"] = 4
+    await setup_entry(hass, hub_entry, [Platform.CLIMATE])
+    initial = entity_registry.async_get(KITCHEN)
+    assert initial is not None
+    assert initial.translation_key == "zone_four_speed"
+    entity_registry.async_update_entity(KITCHEN, name="My zone")
+    coordinator = hub_entry.runtime_data
+    for count, words, translation_key in (
+        (3, ["low", "mid_high", "high"], "zone_three_speed"),
+        (None, ["low", "mid_low", "mid_high", "high"], "zone"),
+    ):
+        fan.update(stage_count=count, enum=words)
+        hub.controller.bump_crev()
+        hub.controller.publish_boundary("heartbeat")
+        await wait_for(lambda: coordinator.data.common.crev == hub.controller.crev)
+        await hass.async_block_till_done()
+        current = entity_registry.async_get(KITCHEN)
+        assert current is not None
+        assert (current.id, current.name, current.translation_key) == (
+            initial.id,
+            "My zone",
+            translation_key,
+        )
+        assert hub_entry.runtime_data is coordinator
+        state = hass.states.get(KITCHEN)
+        assert state is not None
+        assert state.attributes["fan_modes"] == words
+        await call(hass, SERVICE_SET_FAN_MODE, KITCHEN, **{ATTR_FAN_MODE: "mid_high"})
+        assert reading(hub, 4, "fan") == "mid_high"

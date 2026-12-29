@@ -61,10 +61,17 @@ Home Assistant.
 
 | Device | Entities |
 |---|---|
-| The controller | **Firmware version**, **Firmware update**, **Bus down** problem |
+| The controller | **Firmware version**, **Firmware update**, **Bus down** and any additional controller diagnostics listed below |
 | Each zone | Climate entity |
 | Each indoor unit | Room temperature, **Filter**, **Fault**, **Power (status report)** or **Running** (disabled by default), **Reset filter sign** button when supported, **Unit unreachable** and **Recorded fault** problems |
 | Each outdoor unit | Outdoor air temperature, compressor frequency, **Compressor running**, **Compressor operating hours** when supported, **Fault**, **Unit unreachable** and **Recorded fault** problems |
+
+Every controller reports **Bus down**. Depending on the controller and
+firmware, the Diagnostics section can also show **Bus errors**, **Device
+storage error** and **Controller address in use** as problems. **Group
+map changed** is informational. These extra diagnostics appear only when
+the controller declares support. After reconnecting, Home Assistant waits
+for the new list of supported issues before showing an all-clear.
 
 A zone with one indoor unit is one device that holds the climate entity
 and the unit's entities. A zone with more than one unit is a device for the
@@ -185,6 +192,16 @@ The climate entity of a zone can:
 
 The options in each list are the options that the zone's units accept. The
 controller's web page sets which modes and positions a zone shows.
+
+When the controller reports the number of fan speeds, the English labels
+match the web interface. Three speeds use **Low**, **Med** and **High**.
+Four speeds add **Max**. In automations, `mid_high` selects the middle
+speed on a three-speed unit and the third speed on a four-speed unit.
+`high` always selects the highest fixed speed.
+
+Automatic changeover appears as **Heat/cool** in the Serin integration.
+Use `heat_cool` for this mode in native Home Assistant automations. Existing
+MQTT automations use `auto` for the same setting.
 
 For a combined mode and temperature request, Serin checks the target
 against the new mode before sending a change. It waits for the unit to

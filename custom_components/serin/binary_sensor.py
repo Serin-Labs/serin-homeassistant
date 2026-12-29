@@ -12,8 +12,10 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import DOMAIN
 from .coordinator import CONTROLLER, SerinConfigEntry, SerinCoordinator, unit_subject
 from .entity import SerinEntity, SerinReadingEntity, SerinUnitEntity
 from .readings import current_reading
@@ -68,11 +70,22 @@ UNIT_ISSUES: tuple[BinarySensorEntityDescription, ...] = (
     ),
 )
 
-BUS_DOWN = BinarySensorEntityDescription(
-    key=IssueDef.BUS_DOWN,
-    translation_key="bus_down",
-    device_class=BinarySensorDeviceClass.PROBLEM,
-    entity_category=EntityCategory.DIAGNOSTIC,
+CONTROLLER_ISSUES = tuple(
+    BinarySensorEntityDescription(
+        key=definition,
+        translation_key=definition.value,
+        device_class=None
+        if definition is IssueDef.GROUP_MAP_CHANGED
+        else BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    )
+    for definition in (
+        IssueDef.BUS_DOWN,
+        IssueDef.BUS_DEGRADED,
+        IssueDef.STATE_PERSIST_FAILED,
+        IssueDef.CTL_ADDR_OCCUPIED,
+        IssueDef.GROUP_MAP_CHANGED,
+    )
 )
 
 
@@ -81,12 +94,22 @@ async def async_setup_entry(
     entry: SerinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """The controller's issue, each unit's issues, a binary sensor for each
+    """The controller's issues, each unit's issues, a binary sensor for each
     named on/off reading a unit sends, and one for each described ``onoff``
     reading (7.7)."""
     coordinator = entry.runtime_data
     data = coordinator.data
-    entities: list[BinarySensorEntity] = [SerinIssue(coordinator, None, BUS_DOWN)]
+    registry = er.async_get(hass)
+    entities: list[BinarySensorEntity] = []
+    for description in CONTROLLER_ISSUES:
+        if description.key in data.common.controller_issue_defs:
+            entities.append(SerinIssue(coordinator, None, description))
+        elif stale := registry.async_get_entity_id(
+            Platform.BINARY_SENSOR, DOMAIN, f"{coordinator.device_id}_{description.key}"
+        ):
+            # A firmware change can withdraw an issue without removing
+            # the controller device. A leftover entry would never update.
+            registry.async_remove(stale)
     for addr in data.topology.units:
         unit = data.common.units[addr]
         entities.extend(SerinIssue(coordinator, unit, d) for d in UNIT_ISSUES)
@@ -215,8 +238,18 @@ class SerinIssue(SerinEntity, BinarySensorEntity):
 
     @property
     @override
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         issue = self._issue()
+        # Only the current declaration and replay together make a
+        # missing optional controller issue mean Off (11.1).
+        if (
+            self.subject_addr == 0
+            and self.entity_description.key != IssueDef.BUS_DOWN
+            and not self.coordinator.controller_issues_current
+        ):
+            return None
+        if issue is not None and issue.state not in ("present", "cleared"):
+            return None
         return issue is not None and issue.present
 
     @property
